@@ -150,7 +150,7 @@ export default function LoginPage() {
 
           {/* Copyright Footer inside card */}
           <div className="mt-6 border-t border-slate-100 pt-4 text-center select-none">
-            <a
+            {/* <a
               href="http://thadorobot.com"
               target="_blank"
               rel="noreferrer"
@@ -158,7 +158,7 @@ export default function LoginPage() {
               title="Thado Robot Solution"
             >
               © 2026 THADOROBOT
-            </a>
+            </a> */}
           </div>
         </div>
       </div>

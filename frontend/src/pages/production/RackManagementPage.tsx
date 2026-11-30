@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Card,
@@ -12,7 +12,7 @@ import {
   Space,
   Table,
 } from '@/components/ui';
-import { Tag, Switch, Tooltip, Alert, Radio } from 'antd';
+import { Tag, Switch, Tooltip, Alert } from 'antd';
 import {
   ReloadOutlined,
   DeleteOutlined,
@@ -31,6 +31,7 @@ import {
   getProductionRacksApi,
   removeProductionRackApi,
   syncProductionRackBypassApi,
+  updateProductionRackLocationApi,
   type RackManagementItem,
   type RackSyncBypassMode,
 } from '@/api/rackManagement';
@@ -99,11 +100,7 @@ function deriveStageFromLocation(
 function isLocationOnRoute(
   loc: StationCatalogItem,
   routeCtx: BypassRouteContext | null,
-  mode: RackSyncBypassMode | undefined,
 ): boolean {
-  if (mode === 'DISPATCH_TO_WASH') {
-    return loc.location_type === 'WASHING_SLOT' && !!routeCtx && routeCtx.finalStage > 0;
-  }
   if (loc.location_type === 'RAW_MATERIAL') return true;
   if (loc.location_type === 'WASHING_SLOT') {
     return !!routeCtx && routeCtx.finalStage > 0;
@@ -112,6 +109,17 @@ function isLocationOnRoute(
     return !!loc.machine_code && !!routeCtx?.machineStageByCode.has(loc.machine_code);
   }
   return false;
+}
+
+/** Suy mode bypass từ vị trí đích: đang CNC + chọn ô rửa → điều AMR; còn lại → đồng bộ vật lý. */
+function inferBypassMode(
+  rack: RackManagementItem,
+  loc: StationCatalogItem,
+): RackSyncBypassMode {
+  if (loc.location_type === 'WASHING_SLOT' && rack.location_type === 'CNC_SLOT') {
+    return 'DISPATCH_TO_WASH';
+  }
+  return 'SYNC_PHYSICAL';
 }
 
 const toNodeKey = (value?: string | number | null) => String(value ?? '').toLowerCase();
@@ -149,23 +157,16 @@ export default function RackManagementPage() {
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
   const [includeInactive, setIncludeInactive] = useState(false);
 
-  // Modal Đồng bộ bypass (vị trí + stage + note)
+  // Modal Bypass (vị trí + stage + note; mode suy từ location)
   const [editingRack, setEditingRack] = useState<RackManagementItem | null>(null);
   const [updateErrorMsg, setUpdateErrorMsg] = useState<string | null>(null);
   const [locationForm] = Form.useForm<{
-    mode: RackSyncBypassMode;
     location_id?: number;
     note: string;
   }>();
-  const bypassMode = Form.useWatch('mode', locationForm) as RackSyncBypassMode | undefined;
-
-  useEffect(() => {
-    if (!editingRack) return;
-    locationForm.setFieldValue('location_id', undefined);
-  }, [bypassMode, editingRack, locationForm]);
 
   const { data: activeRouteDetail } = useQuery({
-    queryKey: ['production-route-for-bypass', editingRack?.item_id],
+    queryKey: ['production-route-for-Bypass', editingRack?.item_id],
     enabled: Boolean(editingRack?.item_id),
     queryFn: async () => {
       const itemId = editingRack!.item_id!;
@@ -176,10 +177,15 @@ export default function RackManagementPage() {
     },
   });
 
-  const bypassRouteCtx = useMemo(
+  const BypassRouteCtx = useMemo(
     () => (activeRouteDetail ? buildBypassRouteContext(activeRouteDetail) : null),
     [activeRouteDetail],
   );
+
+  // Modal Đổi vị trí (containerOut cũ → containerIn mới)
+  const [relocatingRack, setRelocatingRack] = useState<RackManagementItem | null>(null);
+  const [relocateErrorMsg, setRelocateErrorMsg] = useState<string | null>(null);
+  const [relocateForm] = Form.useForm<{ location_id: number }>();
 
   // Modal Xóa Rack (containerOut)
   const [deletingRack, setDeletingRack] = useState<RackManagementItem | null>(null);
@@ -236,24 +242,25 @@ export default function RackManagementPage() {
   }, [racks]);
 
   // Bypass: chỉ hiện node thuộc cùng route (CNC qua route_step_machine; wash = final step).
-  const bypassLocationSelectOptions = useMemo(() => {
+  const BypassLocationSelectOptions = useMemo(() => {
     const groups = new Map<
       string,
       Array<{ value: string; label: string; disabled?: boolean }>
     >();
 
-    const washOnly = bypassMode === 'DISPATCH_TO_WASH';
-
     for (const loc of allStationLocations) {
-      if (washOnly && loc.location_type !== 'WASHING_SLOT') continue;
-
-      const onRoute = isLocationOnRoute(loc, bypassRouteCtx, bypassMode);
-      const derivedStage = deriveStageFromLocation(loc, bypassRouteCtx);
+      const onRoute = isLocationOnRoute(loc, BypassRouteCtx);
+      const derivedStage = deriveStageFromLocation(loc, BypassRouteCtx);
       const occupant = occupiedByLocationId.get(loc.id);
       const isOccupiedByOther =
         Boolean(occupant) && occupant !== editingRack?.container_code;
       const isSameCurrentLoc =
         Boolean(editingRack?.location_id) && loc.id === editingRack?.location_id;
+      // CNC → ô rửa: DISPATCH (ưu tiên), cho phép chọn; còn lại trùng vị trí hiện tại thì khóa
+      const wouldDispatch =
+        Boolean(editingRack) &&
+        loc.location_type === 'WASHING_SLOT' &&
+        editingRack?.location_type === 'CNC_SLOT';
 
       const displayLabel = loc.location_name || loc.location_code;
       const nodeHint = loc.location_label || loc.node_label || loc.location_code;
@@ -261,8 +268,10 @@ export default function RackManagementPage() {
       let statusText = ' [Trống]';
       if (!onRoute) {
         statusText = ' [Ngoài quy trình model]';
+      } else if (wouldDispatch) {
+        statusText = ' [→ Điều AMR sang rửa]';
       } else if (derivedStage != null) {
-        statusText = ` [→ Lv ${derivedStage}]`;
+        statusText = ` [→ Sync Lv ${derivedStage}]`;
       }
       if (isSameCurrentLoc) {
         statusText += ' [Hiện tại]';
@@ -274,10 +283,7 @@ export default function RackManagementPage() {
       arr.push({
         value: String(loc.id),
         label: `${displayLabel} (${nodeHint})${statusText}`,
-        disabled:
-          !onRoute ||
-          isOccupiedByOther ||
-          (bypassMode === 'SYNC_PHYSICAL' && isSameCurrentLoc),
+        disabled: !onRoute || isOccupiedByOther || (isSameCurrentLoc && !wouldDispatch),
       });
       groups.set(loc.groupLabel, arr);
     }
@@ -286,13 +292,51 @@ export default function RackManagementPage() {
       label,
       options,
     }));
-  }, [
-    allStationLocations,
-    occupiedByLocationId,
-    editingRack,
-    bypassMode,
-    bypassRouteCtx,
-  ]);
+  }, [allStationLocations, occupiedByLocationId, editingRack, BypassRouteCtx]);
+
+  // Relocate: chỉ hiện vị trí BE đã whitelist (allowed_location_ids) theo route + stage hiện tại
+  const relocateLocationSelectOptions = useMemo(() => {
+    if (!relocatingRack) return [];
+
+    const allowed = new Set(relocatingRack.allowed_location_ids || []);
+    const groups = new Map<
+      string,
+      Array<{ value: string; label: string; disabled?: boolean }>
+    >();
+
+    for (const loc of allStationLocations) {
+      if (!allowed.has(loc.id)) continue;
+
+      const occupant = occupiedByLocationId.get(loc.id);
+      const isOccupiedByOther =
+        Boolean(occupant) && occupant !== relocatingRack.container_code;
+      const isSameCurrentLoc =
+        Boolean(relocatingRack.location_id) && loc.id === relocatingRack.location_id;
+
+      const displayLabel = loc.location_name || loc.location_code;
+      const nodeHint = loc.location_label || loc.node_label || loc.location_code;
+
+      let statusText = ' [Trống]';
+      if (isSameCurrentLoc) {
+        statusText = ' [Hiện tại]';
+      } else if (isOccupiedByOther) {
+        statusText = ` [Có rack: ${occupant}]`;
+      }
+
+      const arr = groups.get(loc.groupLabel) || [];
+      arr.push({
+        value: String(loc.id),
+        label: `${displayLabel} (${nodeHint})${statusText}`,
+        disabled: isOccupiedByOther || isSameCurrentLoc,
+      });
+      groups.set(loc.groupLabel, arr);
+    }
+
+    return Array.from(groups.entries()).map(([label, options]) => ({
+      label,
+      options,
+    }));
+  }, [allStationLocations, occupiedByLocationId, relocatingRack]);
 
   const selectedBypassLocationId = Form.useWatch('location_id', locationForm) as
     | number
@@ -306,10 +350,7 @@ export default function RackManagementPage() {
 
   const openBypassMapPicker = () => {
     openMapPicker({
-      title:
-        bypassMode === 'DISPATCH_TO_WASH'
-          ? 'Chọn ô rửa trên bản đồ KUKA'
-          : 'Chọn vị trí thực tế trên bản đồ KUKA',
+      title: 'Chọn vị trí Bypass trên bản đồ KUKA',
       currentSelectedNodeLabel: selectedBypassNodeLabel,
       currentLocationId: editingRack?.location_id,
       onSelect: (node) => {
@@ -320,15 +361,11 @@ export default function RackManagementPage() {
           );
           return;
         }
-        if (!isLocationOnRoute(matched, bypassRouteCtx, bypassMode)) {
+        if (!isLocationOnRoute(matched, BypassRouteCtx)) {
           message.error(
             `Node/vị trí '${matched.location_name || matched.location_code}' không thuộc quy trình ` +
-              `${bypassRouteCtx?.routeCode || 'của model'} — không thể chọn.`,
+              `${BypassRouteCtx?.routeCode || 'của model'} — không thể chọn.`,
           );
-          return;
-        }
-        if (bypassMode === 'DISPATCH_TO_WASH' && matched.location_type !== 'WASHING_SLOT') {
-          message.error('Mode DISPATCH_TO_WASH chỉ nhận ô WASHING_SLOT.');
           return;
         }
         const occupant = occupiedByLocationId.get(matched.id);
@@ -344,20 +381,70 @@ export default function RackManagementPage() {
     });
   };
 
+  const selectedRelocateLocationId = Form.useWatch('location_id', relocateForm) as
+    | number
+    | undefined;
+
+  const selectedRelocateNodeLabel = useMemo(() => {
+    if (selectedRelocateLocationId == null) return undefined;
+    const loc = allStationLocations.find((l) => l.id === selectedRelocateLocationId);
+    return loc?.location_label || loc?.node_label || loc?.location_code || undefined;
+  }, [allStationLocations, selectedRelocateLocationId]);
+
+  const openRelocateMapPicker = () => {
+    openMapPicker({
+      title: 'Chọn vị trí mới trên bản đồ KUKA',
+      currentSelectedNodeLabel: selectedRelocateNodeLabel,
+      currentLocationId: relocatingRack?.location_id,
+      onSelect: (node) => {
+        const matched = findStationByMapNode(node, allStationLocations);
+        if (!matched) {
+          message.error(
+            `Node ${node.node_number} chưa gắn trạm sản xuất (NL/CNC/Rửa).`,
+          );
+          return;
+        }
+        const allowed = relocatingRack?.allowed_location_ids || [];
+        if (allowed.length > 0 && !allowed.includes(matched.id)) {
+          message.error(
+            `Vị trí '${matched.location_name || matched.location_code}' không hợp lệ với công đoạn hiện tại của Rack.`,
+          );
+          return;
+        }
+        const occupant = occupiedByLocationId.get(matched.id);
+        if (occupant && occupant !== relocatingRack?.container_code) {
+          message.error(
+            `Vị trí '${matched.location_name || matched.location_code}' đang có rack ${occupant}.`,
+          );
+          return;
+        }
+        if (matched.id === relocatingRack?.location_id) {
+          message.error('Vị trí mới trùng với vị trí hiện tại.');
+          return;
+        }
+        relocateForm.setFieldValue('location_id', matched.id);
+        closeMapPicker();
+      },
+    });
+  };
+
   const selectedBypassLocation = useMemo(() => {
     if (selectedBypassLocationId == null) return null;
     return allStationLocations.find((l) => l.id === selectedBypassLocationId) || null;
   }, [allStationLocations, selectedBypassLocationId]);
 
+  const inferredBypassMode = useMemo((): RackSyncBypassMode | null => {
+    if (!editingRack || !selectedBypassLocation) return null;
+    return inferBypassMode(editingRack, selectedBypassLocation);
+  }, [editingRack, selectedBypassLocation]);
+
   const derivedBypassStage = useMemo(() => {
-    if (!selectedBypassLocation) {
-      if (bypassMode === 'DISPATCH_TO_WASH' && bypassRouteCtx) {
-        return bypassRouteCtx.finalStage > 0 ? bypassRouteCtx.finalStage : null;
-      }
-      return null;
+    if (!selectedBypassLocation) return null;
+    if (inferredBypassMode === 'DISPATCH_TO_WASH' && BypassRouteCtx) {
+      return BypassRouteCtx.finalStage > 0 ? BypassRouteCtx.finalStage : null;
     }
-    return deriveStageFromLocation(selectedBypassLocation, bypassRouteCtx);
-  }, [selectedBypassLocation, bypassRouteCtx, bypassMode]);
+    return deriveStageFromLocation(selectedBypassLocation, BypassRouteCtx);
+  }, [selectedBypassLocation, BypassRouteCtx, inferredBypassMode]);
 
   const filteredRacks = useMemo(() => {
     return racks.filter((r) => {
@@ -413,6 +500,31 @@ export default function RackManagementPage() {
     },
   });
 
+  const relocateMutation = useMutation({
+    mutationFn: ({
+      rackId,
+      locationId,
+    }: {
+      rackId: number;
+      locationId: number;
+    }) => updateProductionRackLocationApi(rackId, { location_id: locationId }),
+    onSuccess: (res) => {
+      message.success(res.message || 'Đã đổi vị trí Rack thành công');
+      setRelocatingRack(null);
+      setRelocateErrorMsg(null);
+      relocateForm.resetFields();
+      queryClient.invalidateQueries({ queryKey: ['production-racks'] });
+    },
+    onError: (err: any) => {
+      const detail =
+        err?.response?.data?.detail ||
+        err?.message ||
+        'Không thể đổi vị trí Rack do KUKA Fleet từ chối hoặc mất kết nối.';
+      setRelocateErrorMsg(detail);
+      message.error(detail);
+    },
+  });
+
   const syncBypassMutation = useMutation({
     mutationFn: ({
       rackId,
@@ -427,7 +539,7 @@ export default function RackManagementPage() {
       };
     }) => syncProductionRackBypassApi(rackId, payload),
     onSuccess: (res) => {
-      message.success(res.message || 'Đã đồng bộ bypass Rack thành công');
+      message.success(res.message || 'Đã Bypass Rack thành công');
       setEditingRack(null);
       setUpdateErrorMsg(null);
       locationForm.resetFields();
@@ -437,7 +549,7 @@ export default function RackManagementPage() {
       const detail =
         err?.response?.data?.detail ||
         err?.message ||
-        'Đồng bộ bypass thất bại. Chọn vị trí khác hoặc thử lại.';
+        'Bypass thất bại. Chọn vị trí khác hoặc thử lại.';
       setUpdateErrorMsg(detail);
       message.error(detail);
     },
@@ -447,7 +559,6 @@ export default function RackManagementPage() {
     setEditingRack(rack);
     setUpdateErrorMsg(null);
     locationForm.setFieldsValue({
-      mode: 'SYNC_PHYSICAL',
       note: '',
       location_id: undefined,
     });
@@ -460,17 +571,20 @@ export default function RackManagementPage() {
       const values = await locationForm.validateFields();
       const note = (values.note || '').trim();
 
-      if (values.mode === 'SYNC_PHYSICAL') {
-        if (values.location_id == null) {
-          message.error('Chọn vị trí/node thực tế (thuộc quy trình model).');
-          return;
-        }
-        const loc = allStationLocations.find((l) => l.id === values.location_id);
-        if (!loc || !isLocationOnRoute(loc, bypassRouteCtx, values.mode)) {
-          message.error('Vị trí chọn không thuộc quy trình của model trên rack.');
-          return;
-        }
-        const stage = deriveStageFromLocation(loc, bypassRouteCtx);
+      if (values.location_id == null) {
+        message.error('Chọn vị trí/node thuộc quy trình model.');
+        return;
+      }
+      const loc = allStationLocations.find((l) => l.id === values.location_id);
+      if (!loc || !isLocationOnRoute(loc, BypassRouteCtx)) {
+        message.error('Vị trí chọn không thuộc quy trình của model trên rack.');
+        return;
+      }
+
+      const mode = inferBypassMode(editingRack, loc);
+
+      if (mode === 'SYNC_PHYSICAL') {
+        const stage = deriveStageFromLocation(loc, BypassRouteCtx);
         if (stage == null) {
           message.error('Không suy được stage từ vị trí đã chọn.');
           return;
@@ -478,7 +592,7 @@ export default function RackManagementPage() {
         syncBypassMutation.mutate({
           rackId: editingRack.id,
           payload: {
-            mode: values.mode,
+            mode,
             note,
             location_id: values.location_id,
             current_stage_level: stage,
@@ -487,26 +601,56 @@ export default function RackManagementPage() {
         return;
       }
 
-      // DISPATCH_TO_WASH: stage = final is_final_cnc_step
-      if (!bypassRouteCtx || bypassRouteCtx.finalStage <= 0) {
+      // DISPATCH_TO_WASH: đang CNC + chọn ô rửa → tạo MOVE_TO_WASH
+      if (!BypassRouteCtx || BypassRouteCtx.finalStage <= 0) {
         message.error('Model chưa có bước CNC cuối (is_final_cnc_step) trong route.');
         return;
       }
-      if (values.location_id != null) {
-        const loc = allStationLocations.find((l) => l.id === values.location_id);
-        if (!loc || loc.location_type !== 'WASHING_SLOT') {
-          message.error('Ô ưu tiên phải là WASHING_SLOT thuộc quy trình.');
-          return;
-        }
+      if (loc.location_type !== 'WASHING_SLOT') {
+        message.error('Điều AMR sang rửa chỉ nhận ô WASHING_SLOT.');
+        return;
       }
       syncBypassMutation.mutate({
         rackId: editingRack.id,
         payload: {
-          mode: values.mode,
+          mode,
           note,
           location_id: values.location_id,
-          current_stage_level: bypassRouteCtx.finalStage,
+          current_stage_level: BypassRouteCtx.finalStage,
         },
+      });
+    } catch {
+      // form validation error
+    }
+  };
+
+  const openRelocateModal = (rack: RackManagementItem) => {
+    setRelocatingRack(rack);
+    setRelocateErrorMsg(null);
+    relocateForm.setFieldsValue({ location_id: undefined });
+  };
+
+  const handleConfirmRelocate = async () => {
+    if (!relocatingRack) return;
+    setRelocateErrorMsg(null);
+    try {
+      const values = await relocateForm.validateFields();
+      if (values.location_id == null) {
+        message.error('Chọn vị trí mới cho Rack.');
+        return;
+      }
+      if (values.location_id === relocatingRack.location_id) {
+        message.error('Vị trí mới trùng với vị trí hiện tại.');
+        return;
+      }
+      const allowed = relocatingRack.allowed_location_ids || [];
+      if (allowed.length > 0 && !allowed.includes(values.location_id)) {
+        message.error('Vị trí chọn không hợp lệ với công đoạn hiện tại của Rack.');
+        return;
+      }
+      relocateMutation.mutate({
+        rackId: relocatingRack.id,
+        locationId: values.location_id,
       });
     } catch {
       // form validation error
@@ -719,7 +863,7 @@ export default function RackManagementPage() {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 220,
+      width: 340,
       fixed: 'right' as const,
       render: (_: unknown, record: RackManagementItem) => {
         const deleteDisabled = !record.can_modify;
@@ -729,7 +873,19 @@ export default function RackManagementPage() {
           record.relocate_block_reason || record.block_reason || undefined;
 
         return (
-          <Space size="small">
+          <Space size="small" wrap>
+            <Tooltip title={relocateTooltip}>
+              <span>
+                <Button
+                  size="small"
+                  icon={<SwapRightOutlined />}
+                  disabled={relocateDisabled}
+                  onClick={() => openRelocateModal(record)}
+                >
+                  Đổi vị trí
+                </Button>
+              </span>
+            </Tooltip>
             <Tooltip title={relocateTooltip}>
               <span>
                 <Button
@@ -738,7 +894,7 @@ export default function RackManagementPage() {
                   disabled={relocateDisabled}
                   onClick={() => openEditLocationModal(record)}
                 >
-                  Đồng bộ bypass
+                  Bypass
                 </Button>
               </span>
             </Tooltip>
@@ -765,7 +921,7 @@ export default function RackManagementPage() {
     <div className="space-y-6 p-4 md:p-6">
       <Hero
         title="Quản lý Container / Rack"
-        subtitle="Kiểm soát danh sách xe phôi (Rack), cập nhật vị trí thực tế và thu hồi Rack (containerQuery → containerOut) đồng bộ với KUKA Fleet."
+        subtitle="Kiểm soát danh sách xe phôi (Rack): đổi vị trí (containerOut → containerIn), Bypass, và thu hồi Rack (containerQuery → containerOut) với KUKA Fleet."
       />
 
       {/* Thống kê nhanh */}
@@ -857,13 +1013,13 @@ export default function RackManagementPage() {
         />
       </Card>
 
-      {/* Modal 1: Đồng bộ bypass (vị trí + stage + note) */}
+      {/* Modal 1: Bypass (vị trí + stage + note) */}
       <Modal
         title={
           <div className="flex items-center gap-2">
             <EnvironmentOutlined className="text-brand-primary" />
             <span>
-              Đồng bộ bypass Rack:{' '}
+              Bypass Rack:{' '}
               <strong className="font-mono text-brand-primary">
                 {editingRack?.container_code}
               </strong>
@@ -878,7 +1034,7 @@ export default function RackManagementPage() {
         }}
         onOk={handleConfirmUpdateLocation}
         confirmLoading={syncBypassMutation.isPending}
-        okText="Xác nhận bypass"
+        okText="Xác nhận Bypass"
         cancelText="Hủy"
         destroyOnClose
         width={640}
@@ -889,18 +1045,14 @@ export default function RackManagementPage() {
               type="info"
               showIcon
               message="Bypass /complete-stage (admin)"
-              description={
-                bypassMode === 'DISPATCH_TO_WASH'
-                  ? 'Xe còn tại CNC cuối: stage = bước is_final_cnc_step; tạo MOVE_TO_WASH/AMR. Chỉ chọn ô rửa (optional).'
-                  : 'Chọn một node thuộc route model: hệ thống suy stage (CNC→S, Wash→final, NL→0), đồng bộ Fleet + production_record. Node ngoài route bị khóa.'
-              }
+              description="Chọn vị trí đích thuộc route — hệ thống tự suy chế độ: đang CNC + chọn ô rửa → điều AMR (DISPATCH_TO_WASH); còn lại → đồng bộ vật lý (SYNC_PHYSICAL: stage + Fleet + production_record)."
             />
 
             {updateErrorMsg && (
               <Alert
                 type="error"
                 showIcon
-                message="Không thể đồng bộ bypass"
+                message="Không thể Bypass"
                 description={updateErrorMsg}
               />
             )}
@@ -932,21 +1084,6 @@ export default function RackManagementPage() {
             </div>
 
             <Form form={locationForm} layout="vertical">
-              <Form.Item
-                name="mode"
-                label="Chế độ bypass"
-                rules={[{ required: true, message: 'Chọn chế độ bypass' }]}
-              >
-                <Radio.Group className="flex flex-col gap-2">
-                  <Radio value="SYNC_PHYSICAL">
-                    SYNC_PHYSICAL — xe đã ở đúng chỗ (kể cả ô rửa / CNC tiếp)
-                  </Radio>
-                  <Radio value="DISPATCH_TO_WASH">
-                    DISPATCH_TO_WASH — còn ở CNC cuối, điều AMR sang rửa
-                  </Radio>
-                </Radio.Group>
-              </Form.Item>
-
               {!editingRack.item_id && (
                 <Alert
                   type="warning"
@@ -954,41 +1091,20 @@ export default function RackManagementPage() {
                   message="Rack chưa gắn Model — không suy được stage từ route."
                 />
               )}
-              {editingRack.item_id && !bypassRouteCtx && (
+              {editingRack.item_id && !BypassRouteCtx && (
                 <Alert
                   type="warning"
                   showIcon
                   message="Model chưa có quy trình active — chỉ có thể chọn được sau khi cấu hình route."
                 />
               )}
-              {bypassRouteCtx && (
-                <div className="text-xs text-slate-500 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                  Route <strong className="font-mono">{bypassRouteCtx.routeCode}</strong>
-                  {' · '}
-                  CNC cuối (is_final_cnc_step) ={' '}
-                  <strong>Lv {bypassRouteCtx.finalStage}</strong>
-                  {derivedBypassStage != null && (
-                    <>
-                      {' · '}
-                      Stage sẽ ghi:{' '}
-                      <strong className="text-brand-primary">Lv {derivedBypassStage}</strong>
-                    </>
-                  )}
-                </div>
-              )}
 
               <Form.Item
                 name="location_id"
-                label={
-                  bypassMode === 'DISPATCH_TO_WASH'
-                    ? 'Ô rửa ưu tiên (không bắt buộc)'
-                    : 'Vị trí/node thực tế (suy stage theo route)'
-                }
-                rules={
-                  bypassMode === 'SYNC_PHYSICAL'
-                    ? [{ required: true, message: 'Chọn vị trí/node thuộc quy trình model' }]
-                    : []
-                }
+                label="Vị trí/node đích (suy mode + stage theo route)"
+                rules={[
+                  { required: true, message: 'Chọn vị trí/node thuộc quy trình model' },
+                ]}
                 getValueProps={(value) => ({
                   value: value != null ? String(value) : undefined,
                 })}
@@ -997,22 +1113,46 @@ export default function RackManagementPage() {
                 }
               >
                 <NodeSelectWithMap
-                  allowClear={bypassMode === 'DISPATCH_TO_WASH'}
-                  placeholder={
-                    bypassMode === 'DISPATCH_TO_WASH'
-                      ? 'Để trống = hệ thống tự chọn ô rửa trống'
-                      : 'Chọn node trong route hoặc mở Bản đồ...'
-                  }
-                  options={bypassLocationSelectOptions}
+                  placeholder="Chọn node trong route hoặc mở Bản đồ..."
+                  options={BypassLocationSelectOptions}
                   onOpenMap={openBypassMapPicker}
                 />
               </Form.Item>
 
+              {inferredBypassMode && (
+                <div className="text-xs text-slate-500 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 -mt-2 mb-4">
+                  Mode suy ra:{' '}
+                  <strong className="text-brand-primary font-mono">
+                    {inferredBypassMode}
+                  </strong>
+                  {BypassRouteCtx && (
+                    <>
+                      {' · '}
+                      Route <strong className="font-mono">{BypassRouteCtx.routeCode}</strong>
+                      {' · '}
+                      CNC cuối = <strong>Lv {BypassRouteCtx.finalStage}</strong>
+                    </>
+                  )}
+                  {derivedBypassStage != null && (
+                    <>
+                      {' · '}
+                      Stage sẽ ghi:{' '}
+                      <strong className="text-brand-primary">Lv {derivedBypassStage}</strong>
+                    </>
+                  )}
+                  {inferredBypassMode === 'DISPATCH_TO_WASH' && (
+                    <div className="mt-1 text-amber-700">
+                      Rack đang ở CNC — sẽ tạo lệnh AMR sang ô rửa đã chọn (không sync Fleet tay).
+                    </div>
+                  )}
+                </div>
+              )}
+
               <Form.Item
                 name="note"
-                label="Ghi chú bypass (bắt buộc → production_record)"
+                label="Ghi chú Bypass (bắt buộc → production_record)"
                 rules={[
-                  { required: true, message: 'Nhập lý do bypass' },
+                  { required: true, message: 'Nhập lý do Bypass' },
                   { whitespace: true, message: 'Ghi chú không được để trống' },
                   { max: 1000, message: 'Tối đa 1000 ký tự' },
                 ]}
@@ -1029,7 +1169,121 @@ export default function RackManagementPage() {
         )}
       </Modal>
 
-      {/* Modal 2: Xóa / Thu hồi Rack (giống API xóa ở bãi xe trống containerOut) */}
+      {/* Modal 2: Đổi vị trí Rack (containerOut cũ → containerIn mới) */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2">
+            <SwapRightOutlined className="text-brand-primary" />
+            <span>
+              Đổi vị trí Rack:{' '}
+              <strong className="font-mono">{relocatingRack?.container_code}</strong>
+            </span>
+          </div>
+        }
+        open={Boolean(relocatingRack)}
+        onCancel={() => {
+          setRelocatingRack(null);
+          setRelocateErrorMsg(null);
+          relocateForm.resetFields();
+        }}
+        onOk={handleConfirmRelocate}
+        confirmLoading={relocateMutation.isPending}
+        okText="Xác nhận đổi vị trí"
+        cancelText="Hủy"
+        destroyOnClose
+        width={640}
+      >
+        {relocatingRack && (
+          <div className="space-y-4 pt-2">
+            <Alert
+              type="info"
+              showIcon
+              message="Đồng bộ vị trí với KUKA Fleet (containerOut → containerIn)"
+              description={
+                <span>
+                  Hệ thống gỡ Rack khỏi vị trí cũ bằng{' '}
+                  <code className="font-mono font-semibold">/amr/containerOut</code>, rồi đặt
+                  vào vị trí mới bằng{' '}
+                  <code className="font-mono font-semibold">/amr/containerIn</code>. Không đổi
+                  công đoạn (stage) — nếu cần sửa stage hãy dùng <strong>Bypass</strong>.
+                </span>
+              }
+            />
+
+            {relocateErrorMsg && (
+              <Alert
+                type="error"
+                showIcon
+                message="Không thể đổi vị trí — KUKA Fleet hoặc WMS báo lỗi"
+                description={relocateErrorMsg}
+              />
+            )}
+
+            <div className="rounded-lg bg-slate-50 p-3 text-xs space-y-1.5 border border-slate-200">
+              <div>
+                <span className="text-slate-500">Mã Rack:</span>{' '}
+                <strong className="font-mono text-slate-900">
+                  {relocatingRack.container_code}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Vị trí hiện tại:</span>{' '}
+                <strong className="text-slate-800">
+                  {relocatingRack.location_name ||
+                    relocatingRack.location_code ||
+                    'Không có'}
+                </strong>
+                {relocatingRack.location_label && (
+                  <span className="text-slate-500 font-mono">
+                    {' '}
+                    ({relocatingRack.location_label})
+                  </span>
+                )}
+              </div>
+              {relocatingRack.item_name && (
+                <div>
+                  <span className="text-slate-500">Model &amp; Công đoạn:</span>{' '}
+                  <strong className="text-slate-800">
+                    {relocatingRack.item_name} ({relocatingRack.item_sku}) — Lv{' '}
+                    {relocatingRack.current_stage_level}
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <Form form={relocateForm} layout="vertical">
+              <Form.Item
+                name="location_id"
+                label="Vị trí mới (theo quy trình &amp; stage hiện tại)"
+                rules={[{ required: true, message: 'Chọn vị trí mới' }]}
+                getValueProps={(value) => ({
+                  value: value != null ? String(value) : undefined,
+                })}
+                normalize={(value) =>
+                  value == null || value === '' ? undefined : Number(value)
+                }
+              >
+                <NodeSelectWithMap
+                  placeholder="Chọn vị trí hợp lệ hoặc mở Bản đồ..."
+                  options={relocateLocationSelectOptions}
+                  onOpenMap={openRelocateMapPicker}
+                />
+              </Form.Item>
+            </Form>
+
+            {(relocatingRack.allowed_location_ids || []).length === 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                message="Không có vị trí hợp lệ"
+                description="BE không trả allowed_location_ids — kiểm tra route của model và stage hiện tại của Rack."
+              />
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal 3: Xóa / Thu hồi Rack (giống API xóa ở bãi xe trống containerOut) */}
       <Modal
         title={
           <div className="flex items-center gap-2 text-red-600">

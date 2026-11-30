@@ -322,7 +322,7 @@ export default function Sidebar() {
       <div
         className={`border-t border-slate-800/80 bg-slate-950/40 transition-all duration-300 text-center select-none ${collapsed ? "py-2 px-1 text-[9px]" : "py-2.5 px-3 text-[11px]"}`}
       >
-        <a
+        {/* <a
           href="http://thadorobot.com"
           target="_blank"
           rel="noreferrer"
@@ -331,7 +331,7 @@ export default function Sidebar() {
           title="Thado Robot Solution"
         >
           {collapsed ? "© TR" : "© 2026 THADOROBOT"}
-        </a>
+        </a> */}
       </div>
     </aside>
   );
