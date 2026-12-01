@@ -40,6 +40,9 @@ from app.modules.warehouse.location_map.service.map_sync import (
     preview_warehouse_map_import,
     sync_locations_from_map,
 )
+from app.modules.warehouse.location_map.service.map_background import (
+    upload_map_background,
+)
 
 __all__ = [
     "ParsedShelfNode",
@@ -67,5 +70,6 @@ __all__ = [
     "resolve_map_zip_path",
     "sync_locations_from_map",
     "update_location",
+    "upload_map_background",
     "upsert_location",
 ]

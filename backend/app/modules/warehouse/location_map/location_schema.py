@@ -88,6 +88,14 @@ class MapCreate(BaseModel):
     is_active: bool = Field(default=True)
 
 
+class MapBackgroundUploadResponse(BaseModel):
+    """Result after overwriting the FE public floor-plan image."""
+
+    url: str
+    version: str
+    size_bytes: int
+
+
 class MapRemapEntry(BaseModel):
     """Move every reference of a bin that left the map onto a bin that is in it."""
 

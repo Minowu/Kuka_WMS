@@ -3,7 +3,7 @@ import type { WashingSlot } from '@/types/pda';
 
 interface WashingStationModalProps {
   slots: WashingSlot[];
-  onReleaseSlot: (slotId: number) => void;
+  onReleaseSlot: (slotId: number) => Promise<void>;
   showToast: (msg: string, type?: 'success' | 'info' | 'warning' | 'kuka') => void;
 }
 
@@ -12,15 +12,15 @@ export const WashingStationModal: React.FC<WashingStationModalProps> = ({
   onReleaseSlot,
   showToast,
 }) => {
-  const handleRelease = (slot: WashingSlot) => {
+  const handleRelease = async (slot: WashingSlot) => {
     if ('vibrate' in navigator) navigator.vibrate?.(60);
 
-    const rackCode = slot.currentRack?.rackId || 'Rack';
-    onReleaseSlot(slot.id);
-    showToast(
-      `Đã giải phóng ${slot.name} (${rackCode}) thành công!`,
-      'success'
-    );
+    if (!slot.currentRack?.rackId) {
+      showToast('Slot này không có mã Rack để giải phóng!', 'warning');
+      return;
+    }
+
+    await onReleaseSlot(slot.id);
   };
 
   const occupiedCount = slots.filter((s) => s.status === 'OCCUPIED').length;
@@ -91,7 +91,7 @@ export const WashingStationModal: React.FC<WashingStationModalProps> = ({
                 </div>
               )}
 
-              {isOccupied && rack && (
+              {isOccupied && rack?.rackId && (
                 <div className="space-y-2">
                   <div className="bg-slate-950 p-2 rounded-lg border border-slate-800 space-y-1 text-xs">
                     <div className="flex justify-between">

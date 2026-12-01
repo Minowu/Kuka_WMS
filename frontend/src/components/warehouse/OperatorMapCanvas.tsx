@@ -6,7 +6,7 @@
  * - Tọa độ ô kệ khớp chính xác với bản vẽ (x = map_x * 0.02, y = bgHeight - map_y * 0.02).
  * - Hỗ trợ Zoom mượt mà bằng con lăn chuột (Wheel) tập trung tại vị trí trỏ chuột.
  * - Hỗ trợ Pan mượt mà bằng kéo rê chuột trái (Left Drag), có chống kích hoạt nhầm click khi đang kéo.
- * - Nút chọn / đổi ảnh nền trực tiếp ở góc trên bên phải (Client-only qua ObjectURL).
+ * - Nút chọn / đổi ảnh nền: upload ghi đè file FE public (DEFAULT_BG_URL).
  * - Click / double-click chọn ô kệ với hệ tọa độ nghịch đảo chính xác.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,6 +28,9 @@ import {
   SHELF_IN_TRANSIT_COLOR,
 } from "@/utils/warehouseMapUtils";
 import type { ZoneMapLayoutNode } from "@/types/warehouseMap";
+import { uploadMapBackgroundApi } from "@/api/warehouseMap";
+import { message } from "@/components/ui";
+import { getApiErrorMessage } from "@/utils/apiErrorMessage";
 
 const DEFAULT_BG_URL = "/maps/ALK_CNC_floor_1_08_11.png";
 const SCALE_MM_TO_PX = 0.02; // 1 px = 50 mm (0.05m)
@@ -216,6 +219,7 @@ export default function OperatorMapCanvas({
     height: 1914,
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingBg, setIsUploadingBg] = useState(false);
 
   // Sync backgroundImageUrl prop if changed externally
   useEffect(() => {
@@ -518,12 +522,26 @@ export default function OperatorMapCanvas({
     };
   }, [bgSrc, refreshNodes]);
 
-  // Handle local background image upload
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload + overwrite FE public floor-plan (survives F5)
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const objectUrl = URL.createObjectURL(file);
-      setBgSrc(objectUrl);
+    e.target.value = "";
+    if (!file) return;
+
+    const previewUrl = URL.createObjectURL(file);
+    setBgSrc(previewUrl);
+    setIsUploadingBg(true);
+    try {
+      const result = await uploadMapBackgroundApi(file);
+      URL.revokeObjectURL(previewUrl);
+      setBgSrc(`${result.url}?v=${result.version}`);
+      message.success("Đã lưu ảnh nền bản đồ");
+    } catch (err) {
+      URL.revokeObjectURL(previewUrl);
+      setBgSrc(backgroundImageUrl || DEFAULT_BG_URL);
+      message.error(getApiErrorMessage(err, "Không lưu được ảnh nền"));
+    } finally {
+      setIsUploadingBg(false);
     }
   };
 
@@ -719,34 +737,35 @@ export default function OperatorMapCanvas({
       {/* Nút đổi ảnh nền gọn gàng ở góc trên bên phải */}
       {showBackgroundPicker && (
         <div className="absolute top-3 right-3 z-10">
-          <input
+            <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/png,.png"
             className="hidden"
             onChange={handleFileChange}
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white hover:text-slate-900"
-            title="Đổi ảnh nền bản đồ (PNG, JPG)"
-          >
-            <svg
-              className="h-3.5 w-3.5 text-slate-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+            <button
+              type="button"
+              disabled={isUploadingBg}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
+              title="Đổi ảnh nền bản đồ (PNG) — lưu vào public/maps"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-              />
-            </svg>
-            <span>Đổi ảnh nền</span>
-          </button>
+              <svg
+                className="h-3.5 w-3.5 text-slate-500"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                />
+              </svg>
+              <span>{isUploadingBg ? "Đang lưu..." : "Đổi ảnh nền"}</span>
+            </button>
         </div>
       )}
 

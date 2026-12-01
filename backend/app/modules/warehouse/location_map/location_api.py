@@ -20,6 +20,7 @@ from app.modules.warehouse.location_map.location_schema import (
     LocationUpdate,
     LocationsByLogicResponse,
     LocationsForMapResponse,
+    MapBackgroundUploadResponse,
     MapDataResponse,
     MapRemapEntry,
     MapSyncResult,
@@ -200,6 +201,28 @@ def _require_zip(file: UploadFile) -> None:
             status_code=400,
             detail="Chỉ chấp nhận file bản đồ định dạng .zip hoặc .json",
         )
+
+
+@router.post(
+    "/warehouse-maps/background",
+    response_model=MapBackgroundUploadResponse,
+    dependencies=[Depends(require_permission("map:import_map"))],
+)
+async def upload_warehouse_map_background(
+    file: UploadFile = File(...),
+):
+    """Overwrite FE public floor-plan image (DEFAULT_BG_URL path on disk)."""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Thiếu tên file ảnh nền")
+    try:
+        return await location_service.upload_map_background(file)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Không ghi được file ảnh nền: {e}",
+        ) from e
 
 
 @router.post(

@@ -34,10 +34,13 @@ import { useAppStore } from '@/store/useAppStore';
 import { useAuthStore } from '@/store/useAuthStore';
 
 import { useActiveWarehouseMap, useFullLocations, useDownloadWarehouseMap } from '@/hooks/useWarehouseMap';
+import { uploadMapBackgroundApi } from '@/api/warehouseMap';
 import { message } from '@/components/ui';
 import type { MapData, NodeInfo, FullLocationDetail } from '@/types/warehouseMap';
 import { formatQuantity } from '@/utils/formatQuantity';
 import { getApiErrorMessage } from '@/utils/apiErrorMessage';
+
+const DEFAULT_BG_URL = '/maps/ALK_CNC_floor_1_08_11.png';
 import {
   ZOOM_MAX,
   ZOOM_FACTOR,
@@ -114,16 +117,41 @@ const WarehouseMapCanvas: React.FC<WarehouseMapCanvasProps> = ({
 
   // ─── Background Image State ────────────────────────────────────────────────
   const [bgSrc, setBgSrc] = useState<string>(
-    backgroundImageUrl || '/maps/ALK_CNC_floor_1_08_11.png',
+    backgroundImageUrl || DEFAULT_BG_URL,
   );
   const bgImageRef = useRef<HTMLImageElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingBg, setIsUploadingBg] = useState(false);
 
   useEffect(() => {
     if (backgroundImageUrl) {
       setBgSrc(backgroundImageUrl);
     }
   }, [backgroundImageUrl]);
+
+  const handleBackgroundFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const previewUrl = URL.createObjectURL(file);
+    setBgSrc(previewUrl);
+    setIsUploadingBg(true);
+    try {
+      const result = await uploadMapBackgroundApi(file);
+      URL.revokeObjectURL(previewUrl);
+      setBgSrc(`${result.url}?v=${result.version}`);
+      message.success('Đã lưu ảnh nền bản đồ');
+    } catch (err) {
+      URL.revokeObjectURL(previewUrl);
+      setBgSrc(backgroundImageUrl || DEFAULT_BG_URL);
+      message.error(getApiErrorMessage(err, 'Không lưu được ảnh nền'));
+    } finally {
+      setIsUploadingBg(false);
+    }
+  };
 
   // ─── Zustand stores ────────────────────────────────────────────────────────
   const selectedWarehouseId = useAppStore((s) => s.selectedWarehouseId);
@@ -972,26 +1000,21 @@ const WarehouseMapCanvas: React.FC<WarehouseMapCanvasProps> = ({
             <input
               ref={bgFileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/png,.png"
               className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  const url = URL.createObjectURL(file);
-                  setBgSrc(url);
-                }
-              }}
+              onChange={handleBackgroundFileChange}
             />
             <button
               type="button"
+              disabled={isUploadingBg}
               onClick={() => bgFileInputRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white hover:text-slate-900 cursor-pointer"
-              title="Đổi ảnh nền bản đồ (PNG, JPG)"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white hover:text-slate-900 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              title="Đổi ảnh nền bản đồ (PNG) — lưu vào public/maps"
             >
               <svg className="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
-              <span>Đổi ảnh nền</span>
+              <span>{isUploadingBg ? 'Đang lưu...' : 'Đổi ảnh nền'}</span>
             </button>
           </div>
         )}

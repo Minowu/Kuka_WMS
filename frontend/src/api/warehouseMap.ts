@@ -2,6 +2,7 @@ import axiosInstance from './axiosInstance';
 import type {
   MapData,
   MapRemapEntry,
+  MapBackgroundUploadResult,
   WarehouseMapImportResult,
   FullLocationsResponse,
   WarehouseLocationItemStockDetail,
@@ -120,6 +121,20 @@ export const importWarehouseMapApi = async (
     '/api/v1/warehouse-maps/import',
     buildMapImportFormData(warehouseId, file, remap, zoneId),
     { timeout: 5 * 60 * 1000 },
+  );
+  return response.data;
+};
+
+/** Overwrite FE public floor-plan PNG (DEFAULT_BG_URL on disk). */
+export const uploadMapBackgroundApi = async (
+  file: File,
+): Promise<MapBackgroundUploadResult> => {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await axiosInstance.post<MapBackgroundUploadResult>(
+    '/api/v1/warehouse-maps/background',
+    formData,
+    { timeout: 2 * 60 * 1000 },
   );
   return response.data;
 };

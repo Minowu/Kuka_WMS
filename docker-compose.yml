@@ -47,6 +47,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_BROKER_RESULT_URL: redis://redis:6379/2
+      # Floor-plan PNG: write where nginx FE serves (/maps/...) + mirror public for rebuilds
+      MAP_BACKGROUND_FILE_PATH: /shared/maps/ALK_CNC_floor_1_08_11.png
+      MAP_BACKGROUND_MIRROR_PATH: /shared/maps-public/ALK_CNC_floor_1_08_11.png
     volumes:
       - ./backend/app:/app/app
       - ./backend/logs:/app/logs
@@ -54,6 +57,8 @@ services:
       - ./backend/uploads:/app/uploads
       - ./backend/app/static/file_import_item:/app/app/static/file_import_item
       - ./backend/alembic:/app/alembic
+      - ./frontend/dist/maps:/shared/maps
+      - ./frontend/public/maps:/shared/maps-public
     depends_on:
       db:
         condition: service_healthy

@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     audit_log_retention_days: int = 180
     action_log_retention_days: int = 90
 
+    # Floor-plan background image (overwrite file served as FE static /maps/...)
+    # Empty → default monorepo path: frontend/public/maps/ALK_CNC_floor_1_08_11.png
+    # Docker: set MAP_BACKGROUND_FILE_PATH=/shared/maps/... (compose mounts dist/maps)
+    map_background_file_path: str = ""
+    # Optional second write (e.g. public/maps) so next FE build keeps the image
+    map_background_mirror_path: str = ""
+    map_background_public_url: str = "/maps/ALK_CNC_floor_1_08_11.png"
+    map_background_max_bytes: int = 25 * 1024 * 1024
+
     @field_validator("manual_warehouse_ids", mode="before")
     @classmethod
     def parse_manual_warehouse_ids(cls, value: object) -> list[int]:
@@ -80,5 +89,24 @@ class Settings(BaseSettings):
     class Config:
         env_file = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env")
         case_sensitive = False
+
+
+def resolve_map_background_file_path() -> str:
+    """Absolute path of the floor-plan PNG that FE serves via map_background_public_url."""
+    configured = (settings.map_background_file_path or "").strip()
+    if configured:
+        return os.path.abspath(configured)
+    # backend/app/core/config.py → dirname=core → ..×3 = repo root
+    repo_root = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..")
+    )
+    return os.path.join(
+        repo_root,
+        "frontend",
+        "public",
+        "maps",
+        "ALK_CNC_floor_1_08_11.png",
+    )
+
 
 settings = Settings()

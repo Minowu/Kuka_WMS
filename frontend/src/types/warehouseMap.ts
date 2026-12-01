@@ -90,6 +90,12 @@ export interface MapSyncCounts {
   blocked: number;
 }
 
+export interface MapBackgroundUploadResult {
+  url: string;
+  version: string;
+  size_bytes: number;
+}
+
 export interface WarehouseMapImportResult {
   total_shelves: number;
   matched: MapSyncMatchedItem[];
