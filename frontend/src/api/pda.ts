@@ -132,9 +132,14 @@ export interface ReturnEmptyCartPayload {
 }
 
 export const returnEmptyCartFromWashingApi = async (payload: ReturnEmptyCartPayload) => {
+  console.log('[PDA][Washing] 4a. POST /return-empty-cart-from-washing', payload);
   const response = await axiosInstance.post(
     '/api/v1/production/dispatch/return-empty-cart-from-washing',
     payload
   );
+  console.log('[PDA][Washing] 4a. Response', {
+    status: response.status,
+    data: response.data,
+  });
   return response.data;
 };

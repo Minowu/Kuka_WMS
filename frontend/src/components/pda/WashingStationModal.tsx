@@ -13,14 +13,28 @@ export const WashingStationModal: React.FC<WashingStationModalProps> = ({
   showToast,
 }) => {
   const handleRelease = async (slot: WashingSlot) => {
+    console.log('[PDA][Washing] 1. Button clicked', {
+      slotId: slot.id,
+      slotName: slot.name,
+      status: slot.status,
+      currentRack: slot.currentRack,
+      rackId: slot.currentRack?.rackId,
+    });
+
     if ('vibrate' in navigator) navigator.vibrate?.(60);
 
     if (!slot.currentRack?.rackId) {
+      console.warn('[PDA][Washing] 1b. Stop — thiếu rackId, không gọi store/API', {
+        slotId: slot.id,
+        currentRack: slot.currentRack,
+      });
       showToast('Slot này không có mã Rack để giải phóng!', 'warning');
       return;
     }
 
+    console.log('[PDA][Washing] 2. Gọi onReleaseSlot (store)', { slotId: slot.id });
     await onReleaseSlot(slot.id);
+    console.log('[PDA][Washing] 5. handleRelease xong (store đã return)', { slotId: slot.id });
   };
 
   const occupiedCount = slots.filter((s) => s.status === 'OCCUPIED').length;
