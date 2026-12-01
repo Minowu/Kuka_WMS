@@ -39,8 +39,10 @@ interface PdaState {
   callMaterialToCnc: (stationId: string, itemId: number) => Promise<void>;
   updateCncStageLevel: (stationId: string) => Promise<void>;
 
-  // Luồng Tẩy Rửa
-  releaseWashingSlot: (slotId: number) => Promise<void>;
+  // Luồng Tẩy Rửa — lookup theo locationId (giống CNC/Raw dùng location_id)
+  releaseWashingSlot: (
+    locationId: number
+  ) => Promise<{ ok: boolean; message?: string }>;
 }
 
 export const usePdaStore = create<PdaState>((set, get) => ({
@@ -221,45 +223,30 @@ export const usePdaStore = create<PdaState>((set, get) => ({
   },
 
   // 4. Khu Tẩy Rửa: Giải phóng slot
-  releaseWashingSlot: async (slotId) => {
-    console.log('[PDA][Washing] 3. releaseWashingSlot start', { slotId });
+  releaseWashingSlot: async (locationId) => {
     const { washingSlots, showToast, fetchFloorState } = get();
-    const slot = washingSlots.find((s) => s.id === slotId);
-    console.log('[PDA][Washing] 3b. Slot trong store', {
-      found: !!slot,
-      slot,
-      rackId: slot?.currentRack?.rackId,
-    });
+    const slot = washingSlots.find((s) => s.locationId === locationId);
 
     if (!slot || !slot.currentRack?.rackId) {
-      console.warn('[PDA][Washing] 3c. Stop — slot/rackId không hợp lệ, không gửi request', {
-        slotId,
-        slot,
-      });
-      showToast('Slot này không có khay phôi để giải phóng!', 'warning');
-      return;
+      const message = 'Slot này không có khay phôi để giải phóng!';
+      showToast(message, 'warning');
+      return { ok: false, message };
     }
 
     try {
       const containerCode = slot.currentRack.rackId;
-      console.log('[PDA][Washing] 4. Gọi API return-empty-cart-from-washing', {
-        container_code: containerCode,
-        slotName: slot.name,
-      });
       await returnEmptyCartFromWashingApi({ container_code: containerCode });
-      console.log('[PDA][Washing] 4b. API thành công', { container_code: containerCode });
-      showToast(`Đã giải phóng ${slot.name} (${containerCode}) -> AMR đang đưa xe rỗng về bãi đệm!`, 'success');
+      showToast(
+        `Đã giải phóng ${slot.name} (${containerCode}) -> AMR đang đưa xe rỗng về bãi đệm!`,
+        'success'
+      );
       await fetchFloorState();
+      return { ok: true };
     } catch (err: any) {
       const errorMsg = err?.response?.data?.detail || err?.message || 'Lỗi giải phóng slot';
-      console.error('[PDA][Washing] 4c. API lỗi', {
-        errorMsg,
-        status: err?.response?.status,
-        data: err?.response?.data,
-        err,
-      });
       showToast(`Lỗi: ${errorMsg}`, 'error');
       await fetchFloorState();
+      return { ok: false, message: errorMsg };
     }
   },
 }));

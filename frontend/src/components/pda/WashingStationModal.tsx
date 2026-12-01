@@ -1,9 +1,14 @@
 import React from 'react';
 import type { WashingSlot } from '@/types/pda';
 
+interface ReleaseSlotResult {
+  ok: boolean;
+  message?: string;
+}
+
 interface WashingStationModalProps {
   slots: WashingSlot[];
-  onReleaseSlot: (slotId: number) => Promise<void>;
+  onReleaseSlot: (locationId: number) => Promise<ReleaseSlotResult>;
   showToast: (msg: string, type?: 'success' | 'info' | 'warning' | 'kuka') => void;
 }
 
@@ -13,28 +18,19 @@ export const WashingStationModal: React.FC<WashingStationModalProps> = ({
   showToast,
 }) => {
   const handleRelease = async (slot: WashingSlot) => {
-    console.log('[PDA][Washing] 1. Button clicked', {
-      slotId: slot.id,
-      slotName: slot.name,
-      status: slot.status,
-      currentRack: slot.currentRack,
-      rackId: slot.currentRack?.rackId,
-    });
-
     if ('vibrate' in navigator) navigator.vibrate?.(60);
 
+    if (!slot.locationId) {
+      showToast('Slot thiếu locationId, không thể giải phóng!', 'warning');
+      return;
+    }
+
     if (!slot.currentRack?.rackId) {
-      console.warn('[PDA][Washing] 1b. Stop — thiếu rackId, không gọi store/API', {
-        slotId: slot.id,
-        currentRack: slot.currentRack,
-      });
       showToast('Slot này không có mã Rack để giải phóng!', 'warning');
       return;
     }
 
-    console.log('[PDA][Washing] 2. Gọi onReleaseSlot (store)', { slotId: slot.id });
-    await onReleaseSlot(slot.id);
-    console.log('[PDA][Washing] 5. handleRelease xong (store đã return)', { slotId: slot.id });
+    await onReleaseSlot(slot.locationId);
   };
 
   const occupiedCount = slots.filter((s) => s.status === 'OCCUPIED').length;
@@ -72,7 +68,7 @@ export const WashingStationModal: React.FC<WashingStationModalProps> = ({
 
           return (
             <div
-              key={slot.id}
+              key={slot.locationId}
               className={`rounded-xl border p-3 transition-all ${
                 isOccupied
                   ? 'bg-slate-900 border-slate-700'

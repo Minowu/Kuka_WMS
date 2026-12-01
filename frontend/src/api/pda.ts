@@ -64,22 +64,26 @@ export const getPdaCncStationsApi = async (): Promise<CncMachineStation[]> => {
 
 export const getPdaWashingSlotsApi = async (): Promise<WashingSlot[]> => {
   const response = await axiosInstance.get<any[]>('/api/v1/production/pda/washing-slots');
-  return (response.data || []).map((w) => ({
-    id: w.id,
-    locationId: w.location_id ?? w.locationId,
-    code: w.code,
-    name: w.name,
-    status: w.status,
-    lastError: w.last_error ?? w.lastError ?? null,
-    currentRack: w.current_rack
-      ? {
-          rackId: w.current_rack.rack_id ?? w.current_rack.rackId,
-          model: w.current_rack.model,
-          fromStation: w.current_rack.from_station ?? w.current_rack.fromStation,
-          arrivedAt: w.current_rack.arrived_at ?? w.current_rack.arrivedAt,
-        }
-      : w.currentRack ?? null,
-  }));
+  return (response.data || []).map((w) => {
+    const locationId = w.location_id ?? w.locationId ?? w.id;
+    return {
+      id: locationId,
+      locationId,
+      positionIndex: w.position_index ?? w.positionIndex ?? null,
+      code: w.code,
+      name: w.name,
+      status: w.status,
+      lastError: w.last_error ?? w.lastError ?? null,
+      currentRack: w.current_rack
+        ? {
+            rackId: w.current_rack.rack_id ?? w.current_rack.rackId,
+            model: w.current_rack.model,
+            fromStation: w.current_rack.from_station ?? w.current_rack.fromStation,
+            arrivedAt: w.current_rack.arrived_at ?? w.current_rack.arrivedAt,
+          }
+        : w.currentRack ?? null,
+    };
+  });
 };
 
 // 2. Production Actions
@@ -132,14 +136,9 @@ export interface ReturnEmptyCartPayload {
 }
 
 export const returnEmptyCartFromWashingApi = async (payload: ReturnEmptyCartPayload) => {
-  console.log('[PDA][Washing] 4a. POST /return-empty-cart-from-washing', payload);
   const response = await axiosInstance.post(
     '/api/v1/production/dispatch/return-empty-cart-from-washing',
     payload
   );
-  console.log('[PDA][Washing] 4a. Response', {
-    status: response.status,
-    data: response.data,
-  });
   return response.data;
 };

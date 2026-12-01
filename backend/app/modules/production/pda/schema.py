@@ -71,8 +71,9 @@ class PdaWashingSlotRack(BaseModel):
 
 
 class PdaWashingSlot(BaseModel):
-    id: int
+    id: int  # = location.id (unique identity)
     location_id: int
+    position_index: Optional[int] = None  # thứ tự hiển thị / sort only
     code: str
     name: str
     status: str

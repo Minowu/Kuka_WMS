@@ -54,8 +54,9 @@ export interface CncMachineStation {
 }
 
 export interface WashingSlot {
-  id: number; // 1 -> 4
-  locationId?: number;
+  id: number; // = location.id (unique)
+  locationId: number;
+  positionIndex?: number | null; // thứ tự hiển thị / sort
   code?: string; // 'WASH-01' -> 'WASH-04'
   name: string; // 'Slot 1' -> 'Slot 4'
   status: 'EMPTY' | 'OCCUPIED';

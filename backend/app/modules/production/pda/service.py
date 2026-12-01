@@ -457,7 +457,7 @@ def list_pda_washing_slots(db: Session, user: User) -> list[PdaWashingSlot]:
 
     result = []
     for idx, loc in enumerate(slots, start=1):
-        slot_index = loc.position_index or idx
+        display_index = loc.position_index or idx
         cart = cart_by_loc_id.get(loc.id)
         if cart:
             status_str = "OCCUPIED"
@@ -495,10 +495,11 @@ def list_pda_washing_slots(db: Session, user: User) -> list[PdaWashingSlot]:
 
         result.append(
             PdaWashingSlot(
-                id=slot_index,
+                id=loc.id,
                 location_id=loc.id,
+                position_index=loc.position_index,
                 code=loc.location_code,
-                name=loc.location_name or f"Slot {slot_index}",
+                name=loc.location_name or f"Slot {display_index}",
                 status=status_str,
                 current_rack=current_rack,
                 last_error=errors_by_loc.get(loc.id),
