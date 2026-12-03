@@ -90,9 +90,10 @@ function deriveStageFromLocation(
   }
   if (loc.location_type === 'CNC_SLOT') {
     if (!loc.machine_code) return null;
-    return routeCtx.machineStageByCode.has(loc.machine_code)
-      ? routeCtx.machineStageByCode.get(loc.machine_code)!
-      : null;
+    // Khớp backend: Bypass CNC = đầu vào máy (S - 1), PDA ĐANG GIA CÔNG
+    if (!routeCtx.machineStageByCode.has(loc.machine_code)) return null;
+    const targetStage = routeCtx.machineStageByCode.get(loc.machine_code)!;
+    return Math.max(0, targetStage - 1);
   }
   return null;
 }
@@ -1044,8 +1045,8 @@ export default function RackManagementPage() {
             <Alert
               type="info"
               showIcon
-              message="Bypass /complete-stage (admin)"
-              description="Chọn vị trí đích thuộc route — hệ thống tự suy chế độ: đang CNC + chọn ô rửa → điều AMR (DISPATCH_TO_WASH); còn lại → đồng bộ vật lý (SYNC_PHYSICAL: stage + Fleet + production_record)."
+              message="Bypass (admin)"
+              description="Chọn vị trí đích thuộc route — CNC + ô rửa → điều AMR (DISPATCH_TO_WASH); còn lại → SYNC_PHYSICAL: đưa xe tới máy để gia công (stage = đầu vào S-1) + Fleet + production_record. Công nhân Báo xong theo thực tế."
             />
 
             {updateErrorMsg && (

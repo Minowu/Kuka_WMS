@@ -36,6 +36,7 @@ export interface RackUpdateLocationPayload {
   location_id: number;
 }
 
+/** SYNC_PHYSICAL: CNC stage = S-1 (đầu vào máy). DISPATCH_TO_WASH: hoàn thành CNC cuối → rửa. */
 export type RackSyncBypassMode = 'SYNC_PHYSICAL' | 'DISPATCH_TO_WASH';
 
 export interface RackSyncBypassPayload {

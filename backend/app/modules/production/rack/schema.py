@@ -46,7 +46,8 @@ class RackSyncBypassRequest(BaseModel):
     mode: Literal["SYNC_PHYSICAL", "DISPATCH_TO_WASH"] = Field(
         ...,
         description=(
-            "SYNC_PHYSICAL: xe đã đứng đúng chỗ (đổi vị trí+stage+Fleet). "
+            "SYNC_PHYSICAL: đưa xe tới vị trí thực tế để gia công "
+            "(CNC: stage = S-1 đầu vào máy; Fleet + production_record). "
             "DISPATCH_TO_WASH: còn ở CNC cuối, tạo MOVE_TO_WASH/AMR."
         ),
     )
@@ -60,7 +61,8 @@ class RackSyncBypassRequest(BaseModel):
         None,
         gt=0,
         description=(
-            "SYNC_PHYSICAL: bắt buộc — vị trí/node thực tế (stage suy từ route). "
+            "SYNC_PHYSICAL: bắt buộc — vị trí/node thực tế "
+            "(CNC: stage suy = S-1; RAW=0; wash giữ final). "
             "DISPATCH_TO_WASH: optional — ô rửa ưu tiên nếu trống."
         ),
     )
@@ -68,8 +70,8 @@ class RackSyncBypassRequest(BaseModel):
         None,
         ge=0,
         description=(
-            "Optional. Backend luôn suy stage từ location/route; "
-            "nếu gửi phải khớp giá trị suy ra."
+            "Optional. Backend luôn suy stage từ location/route "
+            "(CNC = đầu vào máy S-1); nếu gửi phải khớp giá trị suy ra."
         ),
     )
 

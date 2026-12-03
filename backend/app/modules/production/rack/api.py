@@ -128,8 +128,8 @@ def sync_production_rack_bypass(
     user: CurrentUser,
 ):
     """
-    Admin bypass /complete-stage:
-    - SYNC_PHYSICAL: đồng bộ vị trí thực tế + stage + Fleet + production_record(note).
+    Admin bypass vị trí/stage:
+    - SYNC_PHYSICAL: đưa xe tới máy để gia công (CNC stage = S-1) + Fleet + production_record(note).
     - DISPATCH_TO_WASH: CNC cuối → MOVE_TO_WASH / WAITING_SLOT + production_record(note).
     Conflict đích: trả lỗi — admin chọn vị trí khác hoặc bấm lại.
     """

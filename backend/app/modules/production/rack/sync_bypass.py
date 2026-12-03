@@ -244,7 +244,7 @@ def _derive_stage_from_location(
     """
     Suy current_stage_level từ vị trí đích + route:
     - RAW_MATERIAL → 0
-    - CNC_SLOT → stage S của máy trong route_step_machine (max nếu máy gắn nhiều bước)
+    - CNC_SLOT → đầu vào máy (S - 1): xe sẵn sàng gia công tại bước S, PDA chưa ĐÃ XONG
     - WASHING_SLOT → stage_level của bước is_final_cnc_step=True
     Node/máy ngoài route → ValueError.
     """
@@ -280,7 +280,9 @@ def _derive_stage_from_location(
             raise ValueError(
                 f"Vị trí/node '{loc_display}' không thuộc Quy trình của model '{item_label}'."
             )
-        return max(stages)
+        # Một máy = một bước S; Bypass CNC = đưa xe tới để gia công → level đầu vào S-1
+        target_stage = max(stages)
+        return max(0, target_stage - 1)
 
     raise ValueError(
         f"Loại vị trí '{loc_type}' tại '{loc_display}' không hợp lệ cho bypass "
@@ -298,8 +300,9 @@ def sync_physical_bypass(
     operator_id: Optional[int] = None,
 ) -> dict[str, Any]:
     """
-    W1 / CNC→CNC: xe đã đứng đúng chỗ thực tế.
-    Đổi location + stage (suy từ node/route) + Fleet sync + production_record(note).
+    W1 / CNC→CNC: đưa xe tới vị trí thực tế để gia công (chưa Báo xong).
+    Đổi location + stage đầu vào máy (S-1 với CNC) + Fleet sync + production_record(note).
+    Công nhân tại máy đích xác nhận hoàn thành theo hiện trường (PDA Báo xong).
     """
     clean_note = _require_note(note)
 
@@ -403,8 +406,8 @@ def sync_physical_bypass(
     return {
         "success": True,
         "message": (
-            f"Đã đồng bộ Rack '{c_code}' → '{new_loc_display}' "
-            f"(stage Lv {resolved_stage}) và ghi production_record."
+            f"Đã đưa Rack '{c_code}' → '{new_loc_display}' "
+            f"(stage Lv {resolved_stage}, sẵn sàng gia công) và ghi production_record."
         ),
         "mode": "SYNC_PHYSICAL",
         "rack": serialize_rack(cart),
