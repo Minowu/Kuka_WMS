@@ -67,7 +67,7 @@ def create_machine(db: Session, payload: MachineCreateRequest) -> AvailableMachi
             )
             raise ValueError(f"Vị trí đỗ position_index phải từ 1 đến {MAX_MACHINE_SLOTS} (nhận được: {pos})")
         node_lbl = (s_def.node_label or "").strip()
-        loc_name = s_def.location_name or f"{m.machine_name} - Vị trí {pos}"
+        loc_name = s_def.location_name or f"{m.machine_name}"
         
         loc = find_map_node(db, wh_id, node_lbl, s_def.location_code)
         if not loc:
