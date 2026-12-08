@@ -98,3 +98,75 @@ export const syncProductionRackBypassApi = async (
   );
   return response.data;
 };
+
+export interface RackInformRegistrationPayload {
+  item_id: number;
+  container_code: string;
+}
+
+export interface RackInformRegistrationResponse {
+  success: boolean;
+  message: string;
+  rack_id: number;
+  container_code: string;
+  item_id: number;
+  item_name?: string | null;
+  sku?: string | null;
+  quantity: number;
+  location_id?: number | null;
+  is_active: boolean;
+  fleet_registered: boolean;
+}
+
+export interface RackExistsInactiveDetail {
+  code: string;
+  message: string;
+  rack_id: number;
+  container_code: string;
+  item_id: number;
+  location_id?: number | null;
+  is_active: boolean;
+  fleet_registered: boolean;
+}
+
+export interface RackPlacePayload {
+  item_id: number;
+  location_id?: number;
+  is_active?: boolean;
+  fleet_registered?: boolean;
+}
+
+export interface RackPlaceResponse {
+  success: boolean;
+  message: string;
+  rack_id: number;
+  container_code: string;
+  item_id: number;
+  item_name?: string | null;
+  sku?: string | null;
+  quantity: number;
+  location_id?: number | null;
+  is_active: boolean;
+  fleet_registered: boolean;
+}
+
+export const registerProductionRackInformApi = async (
+  payload: RackInformRegistrationPayload,
+): Promise<RackInformRegistrationResponse> => {
+  const response = await axiosInstance.post<RackInformRegistrationResponse>(
+    '/api/v1/production/racks/register-inform',
+    payload,
+  );
+  return response.data;
+};
+
+export const placeProductionRackApi = async (
+  rackId: number,
+  payload: RackPlacePayload,
+): Promise<RackPlaceResponse> => {
+  const response = await axiosInstance.post<RackPlaceResponse>(
+    `/api/v1/production/racks/${rackId}/place`,
+    payload,
+  );
+  return response.data;
+};

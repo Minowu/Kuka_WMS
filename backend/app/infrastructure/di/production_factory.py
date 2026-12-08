@@ -10,7 +10,11 @@ from app.application.production.use_cases.cnc_operations.complete_stage import C
 from app.application.production.use_cases.cnc_operations.return_empty_cart import (
     ReturnEmptyCartUseCase,
 )
+from app.application.production.use_cases.rack_management.place_rack import PlaceRackUseCase
 from app.application.production.use_cases.rack_management.register_rack import RegisterRackUseCase
+from app.application.production.use_cases.rack_management.register_rack_inform import (
+    RegisterRackInformUseCase,
+)
 from app.infrastructure.external_services.production.call_material_adapters import (
     CartSelectorFinder,
     CartSelectorStageResolver,
@@ -41,6 +45,13 @@ from app.infrastructure.external_services.production.register_rack_adapters impo
     SqlAlchemyItemCatalog,
     SqlAlchemyRackAtRawMaterialRegistrar,
     SqlAlchemyRawMaterialLocationGuard,
+)
+from app.infrastructure.external_services.production.register_rack_inform_adapters import (
+    KukaFleetRackInserter as InformKukaFleetRackInserter,
+    PlaceEventNotifier,
+    SqlAlchemyItemCatalog as InformSqlAlchemyItemCatalog,
+    SqlAlchemyLocationLookup,
+    SqlAlchemyRackInformRepository,
 )
 from app.infrastructure.external_services.production.return_empty_adapters import (
     CartSelectorEmptyBufferFinder,
@@ -171,6 +182,34 @@ def build_register_rack_use_case(
 
 def get_register_rack_use_case(db: Session) -> RegisterRackUseCase:
     return build_register_rack_use_case(db)
+
+
+def build_register_rack_inform_use_case(db: Session) -> RegisterRackInformUseCase:
+    return RegisterRackInformUseCase(
+        item_catalog=InformSqlAlchemyItemCatalog(db),
+        repository=SqlAlchemyRackInformRepository(db),
+        uow=SqlAlchemyUnitOfWork(db),
+    )
+
+
+def get_register_rack_inform_use_case(db: Session) -> RegisterRackInformUseCase:
+    return build_register_rack_inform_use_case(db)
+
+
+def build_place_rack_use_case(db: Session) -> PlaceRackUseCase:
+    fleet_client = KukaFleetClient()
+    return PlaceRackUseCase(
+        item_catalog=InformSqlAlchemyItemCatalog(db),
+        repository=SqlAlchemyRackInformRepository(db),
+        location_lookup=SqlAlchemyLocationLookup(db),
+        fleet_inserter=InformKukaFleetRackInserter(fleet_client),
+        notifier=PlaceEventNotifier(db),
+        uow=SqlAlchemyUnitOfWork(db),
+    )
+
+
+def get_place_rack_use_case(db: Session) -> PlaceRackUseCase:
+    return build_place_rack_use_case(db)
 
 
 def build_return_empty_cart_use_case(

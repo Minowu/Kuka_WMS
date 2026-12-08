@@ -83,3 +83,65 @@ class RackActionResponse(BaseModel):
     mode: Optional[str] = None
     action: Optional[str] = None
     request_code: Optional[str] = None
+
+
+class RackInformRegistrationRequest(BaseModel):
+    item_id: int = Field(..., gt=0, description="ID Model sản phẩm (Item / SKU)")
+    container_code: str = Field(
+        ..., min_length=1, max_length=50, description="Mã QR của Container/Rack"
+    )
+
+
+class RackInformRegistrationResponse(BaseModel):
+    success: bool = True
+    message: str
+    rack_id: int
+    container_code: str
+    item_id: int
+    item_name: Optional[str] = None
+    sku: Optional[str] = None
+    quantity: int
+    location_id: Optional[int] = None
+    is_active: bool = False
+    fleet_registered: bool = False
+
+
+class RackPlaceRequest(BaseModel):
+    item_id: int = Field(..., gt=0, description="ID Model / SKU")
+    location_id: Optional[int] = Field(
+        None,
+        gt=0,
+        description="Bắt buộc nếu rack chưa có vị trí; bỏ qua nếu đã có",
+    )
+    is_active: Optional[bool] = Field(
+        None, description="Tick kích hoạt rack (mặc định giữ false nếu không gửi)"
+    )
+    fleet_registered: Optional[bool] = Field(
+        None,
+        description="Tick đăng ký Fleet containerIn (cần có location)",
+    )
+
+
+class RackPlaceResponse(BaseModel):
+    success: bool = True
+    message: str
+    rack_id: int
+    container_code: str
+    item_id: int
+    item_name: Optional[str] = None
+    sku: Optional[str] = None
+    quantity: int
+    location_id: Optional[int] = None
+    is_active: bool = False
+    fleet_registered: bool = False
+
+
+class RackExistsInactiveDetail(BaseModel):
+    code: str = "RACK_EXISTS_INACTIVE"
+    message: str
+    rack_id: int
+    container_code: str
+    item_id: int
+    location_id: Optional[int] = None
+    is_active: bool = False
+    fleet_registered: bool = False

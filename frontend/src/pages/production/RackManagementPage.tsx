@@ -25,6 +25,8 @@ import {
   SwapRightOutlined,
   ExclamationCircleOutlined,
   ClockCircleOutlined,
+  PlusOutlined,
+  AimOutlined,
 } from '@ant-design/icons';
 import Hero from '@/components/shared/Hero';
 import {
@@ -32,13 +34,17 @@ import {
   removeProductionRackApi,
   syncProductionRackBypassApi,
   updateProductionRackLocationApi,
+  registerProductionRackInformApi,
+  placeProductionRackApi,
   type RackManagementItem,
   type RackSyncBypassMode,
+  type RackExistsInactiveDetail,
 } from '@/api/rackManagement';
 import {
   getProductionRouteDetailApi,
   getProductionRoutesApi,
 } from '@/api/productionRoute';
+import { getPdaModelsApi } from '@/api/pda';
 import { useAvailableNodes, useStationCatalog } from '@/hooks/useStations';
 import type { AvailableMapNode, StationCatalogItem } from '@/types/station';
 import type { ProductionRoute } from '@/types/productionRoute';
@@ -192,6 +198,21 @@ export default function RackManagementPage() {
   const [deletingRack, setDeletingRack] = useState<RackManagementItem | null>(null);
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
 
+  // Modal Khai báo Rack (inform — chưa location, inactive)
+  const [informOpen, setInformOpen] = useState(false);
+  const [informErrorMsg, setInformErrorMsg] = useState<string | null>(null);
+  const [informForm] = Form.useForm<{ container_code: string; item_id: number }>();
+
+  // Modal Đặt vị trí (chỉ rack inactive)
+  const [placingRack, setPlacingRack] = useState<RackManagementItem | null>(null);
+  const [placeErrorMsg, setPlaceErrorMsg] = useState<string | null>(null);
+  const [placeForm] = Form.useForm<{
+    item_id: number;
+    location_id?: number;
+    is_active?: boolean;
+    fleet_registered?: boolean;
+  }>();
+
   const {
     data: racks = [],
     isLoading,
@@ -202,6 +223,21 @@ export default function RackManagementPage() {
     queryFn: () => getProductionRacksApi({ include_inactive: includeInactive }),
     refetchInterval: 10000,
   });
+
+  const { data: pdaModels = [] } = useQuery({
+    queryKey: ['pda-models-for-rack-inform'],
+    queryFn: getPdaModelsApi,
+    staleTime: 60_000,
+  });
+
+  const skuSelectOptions = useMemo(
+    () =>
+      pdaModels.map((m) => ({
+        value: Number(m.itemId ?? m.id),
+        label: `${m.code} — ${m.name}`,
+      })),
+    [pdaModels],
+  );
 
   const { data: stationCatalog } = useStationCatalog();
   const { data: availableNodes = [] } = useAvailableNodes();
@@ -230,6 +266,18 @@ export default function RackManagementPage() {
     }
     return list;
   }, [stationCatalog]);
+
+  // Place: mọi loại vị trí (kể cả bãi trống), không filter theo stage
+  const placeStationLocations = useMemo(() => {
+    if (!stationCatalog) return [];
+    const list: Array<StationCatalogItem & { groupLabel: string }> = [
+      ...allStationLocations,
+    ];
+    for (const buf of stationCatalog.empty_buffers || []) {
+      list.push({ ...buf, groupLabel: '4. Bãi Xe Trống (EMPTY_CART_BUFFER)' });
+    }
+    return list;
+  }, [stationCatalog, allStationLocations]);
 
   // Bản đồ vị trí đang có rack nào đỗ (để hiển thị cảnh báo trực quan trong dropdown)
   const occupiedByLocationId = useMemo(() => {
@@ -339,6 +387,41 @@ export default function RackManagementPage() {
     }));
   }, [allStationLocations, occupiedByLocationId, relocatingRack]);
 
+  const placeLocationSelectOptions = useMemo(() => {
+    const groups = new Map<
+      string,
+      Array<{ value: string; label: string; disabled?: boolean }>
+    >();
+
+    for (const loc of placeStationLocations) {
+      const occupant = occupiedByLocationId.get(loc.id);
+      const isOccupiedByOther =
+        Boolean(occupant) && occupant !== placingRack?.container_code;
+      const isSameCurrentLoc =
+        Boolean(placingRack?.location_id) && loc.id === placingRack?.location_id;
+
+      const displayLabel = loc.location_name || loc.location_code;
+      const nodeHint = loc.location_label || loc.node_label || loc.location_code;
+
+      let statusText = ' [Trống]';
+      if (isSameCurrentLoc) statusText = ' [Hiện tại]';
+      else if (isOccupiedByOther) statusText = ` [Có rack: ${occupant}]`;
+
+      const arr = groups.get(loc.groupLabel) || [];
+      arr.push({
+        value: String(loc.id),
+        label: `${displayLabel} (${nodeHint})${statusText}`,
+        disabled: isOccupiedByOther,
+      });
+      groups.set(loc.groupLabel, arr);
+    }
+
+    return Array.from(groups.entries()).map(([label, options]) => ({
+      label,
+      options,
+    }));
+  }, [placeStationLocations, occupiedByLocationId, placingRack]);
+
   const selectedBypassLocationId = Form.useWatch('location_id', locationForm) as
     | number
     | undefined;
@@ -424,6 +507,40 @@ export default function RackManagementPage() {
           return;
         }
         relocateForm.setFieldValue('location_id', matched.id);
+        closeMapPicker();
+      },
+    });
+  };
+
+  const selectedPlaceLocationId = Form.useWatch('location_id', placeForm) as
+    | number
+    | undefined;
+
+  const selectedPlaceNodeLabel = useMemo(() => {
+    if (selectedPlaceLocationId == null) return undefined;
+    const loc = placeStationLocations.find((l) => l.id === selectedPlaceLocationId);
+    return loc?.location_label || loc?.node_label || loc?.location_code || undefined;
+  }, [placeStationLocations, selectedPlaceLocationId]);
+
+  const openPlaceMapPicker = () => {
+    openMapPicker({
+      title: 'Chọn vị trí đặt Rack trên bản đồ KUKA',
+      currentSelectedNodeLabel: selectedPlaceNodeLabel,
+      currentLocationId: placingRack?.location_id,
+      onSelect: (node) => {
+        const matched = findStationByMapNode(node, placeStationLocations);
+        if (!matched) {
+          message.error(
+            `Node ${node.node_number} chưa gắn trạm sản xuất.`,
+          );
+          return;
+        }
+        const occupant = occupiedByLocationId.get(matched.id);
+        if (occupant && occupant !== placingRack?.container_code) {
+          message.error('Chọn lại vị trí khác');
+          return;
+        }
+        placeForm.setFieldValue('location_id', matched.id);
         closeMapPicker();
       },
     });
@@ -556,6 +673,181 @@ export default function RackManagementPage() {
     },
   });
 
+  const informMutation = useMutation({
+    mutationFn: registerProductionRackInformApi,
+    onSuccess: (res) => {
+      message.success(res.message || 'Đã khai báo Rack');
+      setInformOpen(false);
+      setInformErrorMsg(null);
+      informForm.resetFields();
+      setIncludeInactive(true);
+      queryClient.invalidateQueries({ queryKey: ['production-racks'] });
+    },
+    onError: (err: any) => {
+      const status = err?.response?.status;
+      const detail = err?.response?.data?.detail;
+      if (status === 409 && detail && typeof detail === 'object') {
+        const inactive = detail as RackExistsInactiveDetail;
+        message.warning(inactive.message || 'Rack đã tồn tại (inactive)');
+        setInformOpen(false);
+        setInformErrorMsg(null);
+        informForm.resetFields();
+        setIncludeInactive(true);
+        queryClient.invalidateQueries({ queryKey: ['production-racks'] });
+        openPlaceModalFromConflict(inactive);
+        return;
+      }
+      const msg =
+        (typeof detail === 'string' ? detail : detail?.message) ||
+        err?.message ||
+        'Không thể khai báo Rack';
+      setInformErrorMsg(msg);
+      message.error(msg);
+    },
+  });
+
+  const placeMutation = useMutation({
+    mutationFn: ({
+      rackId,
+      payload,
+    }: {
+      rackId: number;
+      payload: {
+        item_id: number;
+        location_id?: number;
+        is_active?: boolean;
+        fleet_registered?: boolean;
+      };
+    }) => placeProductionRackApi(rackId, payload),
+    onSuccess: (res) => {
+      message.success(res.message || 'Đã đặt vị trí Rack');
+      setPlacingRack(null);
+      setPlaceErrorMsg(null);
+      placeForm.resetFields();
+      if (res.is_active) {
+        setIncludeInactive(false);
+      } else {
+        setIncludeInactive(true);
+      }
+      queryClient.invalidateQueries({ queryKey: ['production-racks'] });
+    },
+    onError: (err: any) => {
+      const detail =
+        err?.response?.data?.detail ||
+        err?.message ||
+        'Không thể đặt vị trí Rack';
+      setPlaceErrorMsg(detail);
+      message.error(detail);
+    },
+  });
+
+  const openInformModal = () => {
+    setInformOpen(true);
+    setInformErrorMsg(null);
+    informForm.resetFields();
+  };
+
+  const openPlaceModal = (rack: RackManagementItem) => {
+    setPlacingRack(rack);
+    setPlaceErrorMsg(null);
+    placeForm.setFieldsValue({
+      item_id: rack.item_id ?? undefined,
+      location_id: undefined,
+      is_active: true,
+      fleet_registered: false,
+    });
+  };
+
+  const openPlaceModalFromConflict = (detail: RackExistsInactiveDetail) => {
+    setPlacingRack({
+      id: detail.rack_id,
+      container_code: detail.container_code,
+      item_id: detail.item_id,
+      item_sku: null,
+      item_name: null,
+      location_id: detail.location_id ?? null,
+      location_code: null,
+      location_label: null,
+      location_name: null,
+      location_type: null,
+      machine_code: null,
+      destination_location_id: null,
+      destination_location_name: null,
+      quantity: 0,
+      current_stage_level: 0,
+      status: 'available',
+      is_active: false,
+      is_locked: false,
+      locked_by_mission_code: null,
+      active_request_code: null,
+      active_request_status: null,
+      can_modify: false,
+      block_reason: null,
+      can_relocate: false,
+      relocate_block_reason: null,
+      allowed_location_ids: [],
+      fleet_registered: detail.fleet_registered,
+      created_at: null,
+      updated_at: null,
+    });
+    setPlaceErrorMsg(null);
+    placeForm.setFieldsValue({
+      item_id: detail.item_id,
+      location_id: undefined,
+      is_active: true,
+      fleet_registered: false,
+    });
+  };
+
+  const handleConfirmInform = async () => {
+    setInformErrorMsg(null);
+    try {
+      const values = await informForm.validateFields();
+      informMutation.mutate({
+        container_code: values.container_code.trim(),
+        item_id: Number(values.item_id),
+      });
+    } catch {
+      // form validation
+    }
+  };
+
+  const handleConfirmPlace = async () => {
+    if (!placingRack) return;
+    setPlaceErrorMsg(null);
+    try {
+      const values = await placeForm.validateFields();
+      const needsLocation = placingRack.location_id == null;
+      if (needsLocation && values.location_id == null) {
+        message.error('Chọn vị trí cho Rack.');
+        return;
+      }
+      if (values.fleet_registered && needsLocation && values.location_id == null) {
+        message.error('Cần vị trí để đăng ký Fleet (containerIn).');
+        return;
+      }
+      if (
+        values.fleet_registered &&
+        !needsLocation &&
+        placingRack.location_id == null
+      ) {
+        message.error('Cần vị trí để đăng ký Fleet (containerIn).');
+        return;
+      }
+      placeMutation.mutate({
+        rackId: placingRack.id,
+        payload: {
+          item_id: Number(values.item_id),
+          location_id: needsLocation ? values.location_id : undefined,
+          is_active: Boolean(values.is_active),
+          fleet_registered: Boolean(values.fleet_registered),
+        },
+      });
+    } catch {
+      // form validation
+    }
+  };
+
   const openEditLocationModal = (rack: RackManagementItem) => {
     setEditingRack(rack);
     setUpdateErrorMsg(null);
@@ -677,7 +969,7 @@ export default function RackManagementPage() {
             </span>
             {!record.is_active && (
               <Tag color="default" className="m-0 text-[11px]">
-                Đã thu hồi
+                {record.location_id == null ? 'Chưa kích hoạt' : 'Đã thu hồi'}
               </Tag>
             )}
           </div>
@@ -875,30 +1167,44 @@ export default function RackManagementPage() {
 
         return (
           <Space size="small" wrap>
-            <Tooltip title={relocateTooltip}>
-              <span>
-                <Button
-                  size="small"
-                  icon={<SwapRightOutlined />}
-                  disabled={relocateDisabled}
-                  onClick={() => openRelocateModal(record)}
-                >
-                  Đổi vị trí
-                </Button>
-              </span>
-            </Tooltip>
-            <Tooltip title={relocateTooltip}>
-              <span>
-                <Button
-                  size="small"
-                  icon={<EnvironmentOutlined />}
-                  disabled={relocateDisabled}
-                  onClick={() => openEditLocationModal(record)}
-                >
-                  Bypass
-                </Button>
-              </span>
-            </Tooltip>
+            {!record.is_active && (
+              <Button
+                size="small"
+                type="primary"
+                icon={<AimOutlined />}
+                onClick={() => openPlaceModal(record)}
+              >
+                Đặt vị trí
+              </Button>
+            )}
+            {record.is_active && (
+              <>
+                <Tooltip title={relocateTooltip}>
+                  <span>
+                    <Button
+                      size="small"
+                      icon={<SwapRightOutlined />}
+                      disabled={relocateDisabled}
+                      onClick={() => openRelocateModal(record)}
+                    >
+                      Đổi vị trí
+                    </Button>
+                  </span>
+                </Tooltip>
+                <Tooltip title={relocateTooltip}>
+                  <span>
+                    <Button
+                      size="small"
+                      icon={<EnvironmentOutlined />}
+                      disabled={relocateDisabled}
+                      onClick={() => openEditLocationModal(record)}
+                    >
+                      Bypass
+                    </Button>
+                  </span>
+                </Tooltip>
+              </>
+            )}
             <Tooltip title={deleteTooltip}>
               <span>
                 <Button
@@ -922,7 +1228,7 @@ export default function RackManagementPage() {
     <div className="space-y-6 p-4 md:p-6">
       <Hero
         title="Quản lý Container / Rack"
-        subtitle="Kiểm soát danh sách xe phôi (Rack): đổi vị trí (containerOut → containerIn), Bypass, và thu hồi Rack (containerQuery → containerOut) với KUKA Fleet."
+        subtitle="Khai báo Rack + Model (inactive), đặt vị trí/kích hoạt, đổi vị trí (containerOut → containerIn), Bypass, và thu hồi với KUKA Fleet."
       />
 
       {/* Thống kê nhanh */}
@@ -984,12 +1290,17 @@ export default function RackManagementPage() {
             </label>
           </div>
 
-          <Button
-            icon={<ReloadOutlined spin={isFetching} />}
-            onClick={() => refetch()}
-          >
-            Làm mới
-          </Button>
+          <Space wrap>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openInformModal}>
+              Khai báo Rack
+            </Button>
+            <Button
+              icon={<ReloadOutlined spin={isFetching} />}
+              onClick={() => refetch()}
+            >
+              Làm mới
+            </Button>
+          </Space>
         </div>
 
         <Table
@@ -1280,6 +1591,172 @@ export default function RackManagementPage() {
                 description="BE không trả allowed_location_ids — kiểm tra route của model và stage hiện tại của Rack."
               />
             )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal: Khai báo Rack (inform) */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2">
+            <PlusOutlined className="text-brand-primary" />
+            <span>Khai báo Rack + Model (chưa gắn vị trí)</span>
+          </div>
+        }
+        open={informOpen}
+        onCancel={() => {
+          setInformOpen(false);
+          setInformErrorMsg(null);
+          informForm.resetFields();
+        }}
+        onOk={handleConfirmInform}
+        confirmLoading={informMutation.isPending}
+        okText="Khai báo"
+        cancelText="Hủy"
+        destroyOnClose
+        width={520}
+      >
+        <div className="space-y-4 pt-2">
+          <Alert
+            type="info"
+            showIcon
+            message="Khai báo trên WMS"
+            description="Tạo Rack inactive, location_id = null, chưa đăng ký Fleet. Quantity lấy mặc định theo Model. Bật 'Hiển thị Rack đã thu hồi' để thấy rack vừa tạo."
+          />
+          {informErrorMsg && (
+            <Alert type="error" showIcon message="Không thể khai báo" description={informErrorMsg} />
+          )}
+          <Form form={informForm} layout="vertical">
+            <Form.Item
+              name="container_code"
+              label="Mã Rack (QR / container_code)"
+              rules={[{ required: true, message: 'Nhập mã Rack' }]}
+            >
+              <Input placeholder="VD: RACK-001" allowClear />
+            </Form.Item>
+            <Form.Item
+              name="item_id"
+              label="SKU / Model"
+              rules={[{ required: true, message: 'Chọn Model (SKU)' }]}
+            >
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn SKU"
+                options={skuSelectOptions}
+              />
+            </Form.Item>
+          </Form>
+        </div>
+      </Modal>
+
+      {/* Modal: Đặt vị trí (inactive only) */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2">
+            <AimOutlined className="text-brand-primary" />
+            <span>
+              Đặt vị trí Rack:{' '}
+              <strong className="font-mono text-brand-primary">
+                {placingRack?.container_code}
+              </strong>
+            </span>
+          </div>
+        }
+        open={Boolean(placingRack)}
+        onCancel={() => {
+          setPlacingRack(null);
+          setPlaceErrorMsg(null);
+          placeForm.resetFields();
+        }}
+        onOk={handleConfirmPlace}
+        confirmLoading={placeMutation.isPending}
+        okText="Xác nhận đặt vị trí"
+        cancelText="Hủy"
+        destroyOnClose
+        width={640}
+      >
+        {placingRack && (
+          <div className="space-y-4 pt-2">
+            <Alert
+              type="info"
+              showIcon
+              message="Đặt vị trí / kích hoạt Rack inactive"
+              description="Không kiểm tra stage/route. Tick Fleet chỉ khi đã có (hoặc vừa chọn) vị trí — hệ thống gọi containerIn."
+            />
+            {placeErrorMsg && (
+              <Alert type="error" showIcon message="Không thể đặt vị trí" description={placeErrorMsg} />
+            )}
+            <div className="rounded-lg bg-slate-50 p-3 text-xs space-y-1.5 border border-slate-200">
+              <div>
+                <span className="text-slate-500">Mã Rack:</span>{' '}
+                <strong className="font-mono">{placingRack.container_code}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Vị trí hiện có:</span>{' '}
+                <strong>
+                  {placingRack.location_name ||
+                    placingRack.location_code ||
+                    (placingRack.location_id
+                      ? `ID=${placingRack.location_id}`
+                      : 'Chưa có')}
+                </strong>
+              </div>
+            </div>
+            <Form form={placeForm} layout="vertical">
+              <Form.Item
+                name="item_id"
+                label="SKU / Model"
+                rules={[{ required: true, message: 'Chọn Model (SKU)' }]}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn SKU"
+                  options={skuSelectOptions}
+                />
+              </Form.Item>
+              {placingRack.location_id == null ? (
+                <Form.Item
+                  name="location_id"
+                  label="Vị trí đặt Rack (mọi khu vực)"
+                  rules={[{ required: true, message: 'Chọn vị trí' }]}
+                  getValueProps={(value) => ({
+                    value: value != null ? String(value) : undefined,
+                  })}
+                  normalize={(value) =>
+                    value == null || value === '' ? undefined : Number(value)
+                  }
+                >
+                  <NodeSelectWithMap
+                    placeholder="Chọn vị trí hoặc mở Bản đồ..."
+                    options={placeLocationSelectOptions}
+                    onOpenMap={openPlaceMapPicker}
+                  />
+                </Form.Item>
+              ) : (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="Rack inactive đã có vị trí — ẩn chọn location_id"
+                  description="Chỉ cập nhật Model / is_active / fleet_registered."
+                />
+              )}
+              <Form.Item
+                name="is_active"
+                label="Kích hoạt (is_active)"
+                valuePropName="checked"
+              >
+                <Switch checkedChildren="Active" unCheckedChildren="Inactive" />
+              </Form.Item>
+              <Form.Item
+                name="fleet_registered"
+                label="Đăng ký Fleet (containerIn)"
+                valuePropName="checked"
+              >
+                <Switch checkedChildren="Fleet ON" unCheckedChildren="Fleet OFF" />
+              </Form.Item>
+            </Form>
           </div>
         )}
       </Modal>
