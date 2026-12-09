@@ -113,6 +113,9 @@ def fail_and_release(
     ]
     loc_ids = sorted({int(lid) for lid in raw_loc_ids if lid is not None})
 
+
+    ##Nếu phát sinh ra lỗi không có vị trí  trên UI là do fleet hủy task 
+    ##và phần này trả về location_id là None
     if req_type in ("MOVE_TO_WASH", "SEND_TO_WASH", "RETURN_EMPTY_CART"):
         primary_loc_id = (
             (req.source_location_id if req else None)
