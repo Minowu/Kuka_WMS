@@ -20,6 +20,7 @@ import {
   PlusOutlined,
   BranchesOutlined,
   CheckCircleOutlined,
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   ArrowRightOutlined,
@@ -29,6 +30,7 @@ import type { ColumnsType } from 'antd/es/table';
 import {
   useActivateProductionRoute,
   useAvailableMachines,
+  useCloneProductionRoute,
   useCreateProductionRoute,
   useDeleteProductionRoute,
   useProductionRouteDetail,
@@ -69,6 +71,8 @@ export default function ProductionRoutePage() {
   const updateMutation = useUpdateProductionRoute();
   const activateMutation = useActivateProductionRoute();
   const deleteMutation = useDeleteProductionRoute();
+  const cloneMutation = useCloneProductionRoute();
+  const [cloningRouteId, setCloningRouteId] = useState<number | null>(null);
 
   // Route Detail for editing
   const { data: detailData } = useProductionRouteDetail(editingRoute?.id);
@@ -182,6 +186,25 @@ export default function ProductionRoutePage() {
     }
   };
 
+  const handleClone = async (record: ProductionRoute) => {
+    setCloningRouteId(record.id);
+    try {
+      const cloned = await cloneMutation.mutateAsync({
+        routeId: record.id,
+        existingRouteCodes: routes.map((route) => route.route_code),
+      });
+      message.success(
+        `Đã clone quy trình thành ${cloned.route_code} (tạm tắt, có thể sửa rồi kích hoạt).`,
+      );
+    } catch (err: any) {
+      message.error(
+        err.response?.data?.detail || err.message || 'Clone quy trình thất bại',
+      );
+    } finally {
+      setCloningRouteId(null);
+    }
+  };
+
   const columns: ColumnsType<ProductionRoute> = [
     {
       title: 'Mã quy trình',
@@ -262,6 +285,15 @@ export default function ProductionRoutePage() {
               Kích hoạt
             </Button>
           )}
+          <Button
+            size="small"
+            type="text"
+            icon={<CopyOutlined className="text-violet-600" />}
+            loading={cloningRouteId === record.id}
+            onClick={() => handleClone(record)}
+          >
+            Clone
+          </Button>
           <Button
             size="small"
             type="text"
