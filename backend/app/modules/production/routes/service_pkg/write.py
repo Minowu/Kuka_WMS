@@ -365,23 +365,24 @@ def delete_route(db: Session, route_id: int) -> None:
         raise ValueError(f"Không tìm thấy quy trình sản xuất ID={route_id}")
 
     # Guard: Chỉ chặn xóa nếu sản phẩm đang có xe tại khu CNC hoặc đang có lệnh vận chuyển
-    reason_code, detail_msg, extra_info = _find_blocking_cnc_wip_or_request(db, route.item_id)
-    if reason_code:
-        log.warning(
-            "Route delete rejected: cannot delete route %s (%s) (%s)",
-            route.id,
-            route.route_code,
-            detail_msg,
-            extra={
-                "route_id": route.id,
-                "route_code": route.route_code,
-                **extra_info,
-            },
-        )
-        raise ValueError(
-            f"Không thể xóa quy trình '{route.route_name}' ({route.route_code}) "
-            f"vì hiện {detail_msg}."
-        )
+    if route.is_active:
+        reason_code, detail_msg, extra_info = _find_blocking_cnc_wip_or_request(db, route.item_id)
+        if reason_code:
+            log.warning(
+                "Route delete rejected: cannot delete route %s (%s) (%s)",
+                route.id,
+                route.route_code,
+                detail_msg,
+                extra={
+                    "route_id": route.id,
+                    "route_code": route.route_code,
+                    **extra_info,
+                },
+            )
+            raise ValueError(
+                f"Không thể xóa quy trình '{route.route_name}' ({route.route_code}) "
+                f"vì hiện {detail_msg}."
+            )
 
     route_code = route.route_code
     route_name = route.route_name
