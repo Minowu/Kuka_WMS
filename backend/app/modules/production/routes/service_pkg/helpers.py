@@ -38,6 +38,7 @@ ACTIVE_ROUTE_REQUEST_STATUSES = (
 def _find_blocking_cnc_wip_or_request(
     db: Session,
     item_id: int,
+    skip_cnc_check: bool = False,
 ) -> tuple[Optional[str], Optional[str], dict]:
     """
     Kiểm tra xem sản phẩm `item_id` có đang vướng luồng gia công CNC hay lệnh vận chuyển không:
@@ -46,10 +47,13 @@ def _find_blocking_cnc_wip_or_request(
       hoặc Bãi Xe Trống (`EMPTY_CART_BUFFER`) và không có lệnh vận chuyển nào đang treo.
     - CHẶN nếu:
       1. Có xe phôi đang bị khóa di chuyển trên AMR (`is_locked=True` hoặc `location_id=None`).
-      2. Có xe phôi đang nằm tại vị trí Máy CNC (`Location.location_type == 'CNC_SLOT'`).
+      2. Có xe phôi đang nằm tại vị trí Máy CNC (nếu `skip_cnc_check=False`).
       3. Có lệnh gọi hàng / vận chuyển (`TransportRequest`) của sản phẩm này đang ở trạng thái
          `pending`, `queued_for_cart`, `queued_for_slot`, `in_progress`
          (ngoại trừ lệnh trả xe rỗng `RETURN_EMPTY_CART`).
+    
+    Args:
+        skip_cnc_check: Nếu True, bỏ qua kiểm tra xe tại CNC (cho phép activate route khi còn WIP).
     """
     active_stocks = (
         db.query(ItemStock)
@@ -82,8 +86,8 @@ def _find_blocking_cnc_wip_or_request(
                 },
             )
 
-        # 2. Xe đang nằm dở dang tại vị trí Máy CNC (CNC_SLOT)
-        if loc.location_type == "CNC_SLOT":
+        # 2. Xe đang nằm dở dang tại vị trí Máy CNC (CNC_SLOT) - cho phép bỏ qua khi activate route tương thích
+        if not skip_cnc_check and loc.location_type == "CNC_SLOT":
             loc_label = loc.location_name or loc.location_code
             return (
                 "active_stock_at_cnc",

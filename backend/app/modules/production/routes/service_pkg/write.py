@@ -36,6 +36,9 @@ ACTIVE_ROUTE_REQUEST_STATUSES = (
 
 
 
+from app.modules.production.routes.service_pkg.compatibility import (
+    validate_route_compatibility,
+)
 from app.modules.production.routes.service_pkg.helpers import (
     _find_blocking_cnc_wip_or_request,
     _get_or_create_machine,
@@ -313,7 +316,28 @@ def activate_route(db: Session, route_id: int) -> ProductionRouteDetailResponse:
         raise ValueError(f"Không tìm thấy quy trình sản xuất ID={route_id}")
 
     if not route.is_active:
-        reason_code, detail_msg, extra_info = _find_blocking_cnc_wip_or_request(db, route.item_id)
+        is_compatible, compat_error = validate_route_compatibility(db, route_id, route.item_id)
+        if not is_compatible:
+            log.warning(
+                "Route activate rejected: incompatible with active route when WIP exists (%s)",
+                compat_error,
+                extra={
+                    "route_id": route.id,
+                    "route_code": route.route_code,
+                    "item_id": route.item_id,
+                    "reason": "compatibility_check_failed",
+                },
+            )
+            raise ValueError(
+                f"Không thể kích hoạt quy trình '{route.route_name}' ({route.route_code}) khi còn WIP: "
+                f"{compat_error}. Chỉ được activate route giống hệt về steps/stage."
+            )
+        
+        reason_code, detail_msg, extra_info = _find_blocking_cnc_wip_or_request(
+            db, 
+            route.item_id,
+            skip_cnc_check=True
+        )
         if reason_code:
             log.warning(
                 "Route activate rejected: cannot activate route %s (%s) (%s)",

@@ -168,11 +168,50 @@ export default function ProductionRoutePage() {
 
   // Handle Activate
   const handleActivate = async (id: number) => {
-    try {
-      await activateMutation.mutateAsync(id);
-      message.success('Đã kích hoạt quy trình công nghệ thành công!');
-    } catch (err: any) {
-      message.error(err.response?.data?.detail || 'Kích hoạt thất bại');
+    const record = routes.find((r) => r.id === id);
+    if (!record) return;
+
+    const hasActiveRouteForItem = routes.some(
+      (r) => r.item_id === record.item_id && r.is_active && r.id !== id,
+    );
+
+    if (hasActiveRouteForItem) {
+      Modal.confirm({
+        title: 'Cảnh báo: Có quy trình đang chạy',
+        content: (
+          <div>
+            <p>
+              Model này có quy trình đang active với xe có thể đang gia công tại
+              CNC.
+            </p>
+            <p className="font-semibold text-orange-600 mt-2">
+              ⚠️ Chỉ activate nếu route mới GIỐNG HỆT route cũ về steps/stage.
+            </p>
+            <p className="text-sm text-slate-600 mt-2">
+              Activate route khác cấu trúc sẽ làm xe lệch định hướng và dây
+              chuyền bị lỗi.
+            </p>
+          </div>
+        ),
+        okText: 'Tôi hiểu, tiếp tục kích hoạt',
+        okType: 'danger',
+        cancelText: 'Hủy',
+        onOk: async () => {
+          try {
+            await activateMutation.mutateAsync(id);
+            message.success('Đã kích hoạt quy trình công nghệ thành công!');
+          } catch (err: any) {
+            message.error(err.response?.data?.detail || 'Kích hoạt thất bại');
+          }
+        },
+      });
+    } else {
+      try {
+        await activateMutation.mutateAsync(id);
+        message.success('Đã kích hoạt quy trình công nghệ thành công!');
+      } catch (err: any) {
+        message.error(err.response?.data?.detail || 'Kích hoạt thất bại');
+      }
     }
   };
 
