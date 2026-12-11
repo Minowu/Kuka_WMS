@@ -34,6 +34,65 @@ ACTIVE_ROUTE_REQUEST_STATUSES = (
 )
 
 
+def _collect_route_machine_ids(db: Session, route_id: int) -> list[int]:
+    rows = (
+        db.query(RouteStepMachine.machine_id)
+        .join(RouteStep, RouteStep.id == RouteStepMachine.route_step_id)
+        .filter(
+            RouteStep.route_id == route_id,
+            RouteStepMachine.machine_id.isnot(None),
+        )
+        .distinct()
+        .all()
+    )
+    return [int(r[0]) for r in rows if r[0] is not None]
+
+
+def _find_machine_conflict(
+    db: Session,
+    item_id: int,
+    machine_ids: list[int],
+    exclude_route_id: Optional[int] = None,
+) -> Optional[str]:
+    """
+    Chặn khi máy đã nằm trong route ACTIVE của model khác.
+    Ngoại lệ: bỏ qua nếu model hiện tại hoặc model kia là EMPTY (is_empty_rack).
+    """
+    if not machine_ids:
+        return None
+
+    current_item = db.query(Item).filter(Item.id == item_id).first()
+    if current_item and current_item.is_empty_rack:
+        return None
+
+    query = (
+        db.query(ProductionRoute, Machine, Item)
+        .join(RouteStep, RouteStep.route_id == ProductionRoute.id)
+        .join(RouteStepMachine, RouteStepMachine.route_step_id == RouteStep.id)
+        .join(Machine, Machine.id == RouteStepMachine.machine_id)
+        .join(Item, Item.id == ProductionRoute.item_id)
+        .filter(
+            ProductionRoute.is_active.is_(True),
+            ProductionRoute.item_id != item_id,
+            RouteStepMachine.machine_id.in_(machine_ids),
+        )
+    )
+    if exclude_route_id is not None:
+        query = query.filter(ProductionRoute.id != exclude_route_id)
+
+    for other_route, machine, other_item in query.all():
+        if other_item.is_empty_rack:
+            continue
+        machine_label = machine.machine_code or str(machine.id)
+        other_name = other_item.name or other_item.sku or str(other_item.id)
+        return (
+            f"Máy '{machine_label}' đang được dùng bởi quy trình active "
+            f"'{other_route.route_code}' của model '{other_name}'. "
+            f"Không thể kích hoạt hai quy trình model khác nhau trên cùng máy "
+            f"(trừ khi một trong hai là xe rỗng EMPTY)."
+        )
+    return None
+
 
 def _find_blocking_cnc_wip_or_request(
     db: Session,

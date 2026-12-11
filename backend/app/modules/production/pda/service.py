@@ -33,6 +33,17 @@ def _is_admin(user: User) -> bool:
     return bool(any(r.name == "admin" for r in (user.roles or [])))
 
 
+def _calling_model_label(request: Optional[TransportRequest], fallback: str = "Phôi tiêu chuẩn") -> str:
+    if not request:
+        return fallback
+    if request.request_type == "CALL_EMPTY_RACK":
+        real_name = request.item.name if request.item else "Model"
+        return f"Xe rỗng → {real_name}"
+    if request.item:
+        return request.item.name
+    return fallback
+
+
 def _user_location_ids(db: Session, user_id: int) -> list[int]:
     return [
         ul.location_id
@@ -332,19 +343,13 @@ def list_pda_cnc_stations(db: Session, user: User) -> list[PdaCncStation]:
                 else:
                     status_str = "QUEUED"
                 calling_mission_code = incoming_task.mission_code
-                calling_model = (
-                    incoming_task.request.item.name
-                    if (incoming_task.request and incoming_task.request.item)
-                    else "Phôi tiêu chuẩn"
-                )
+                calling_model = _calling_model_label(incoming_task.request)
                 current_rack = None
             else:
                 waiting_req = waiting_by_loc_id.get(loc.id)
                 if waiting_req:
                     status_str = "QUEUED"
-                    calling_model = (
-                        waiting_req.item.name if waiting_req.item else "Phôi tiêu chuẩn"
-                    )
+                    calling_model = _calling_model_label(waiting_req)
                     calling_mission_code = None
                     current_rack = None
                 else:
@@ -363,7 +368,10 @@ def list_pda_cnc_stations(db: Session, user: User) -> list[PdaCncStation]:
             for link in valid_links:
                 st = link.route_step
                 it = st.route.item
-                in_lvl = max(st.stage_level - 1, 0)
+                if it.is_empty_rack:
+                    in_lvl = 0
+                else:
+                    in_lvl = max(st.stage_level - 1, 0)
                 supported_models.append(
                     PdaCncSupportedModel(
                         item_id=it.id,

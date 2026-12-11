@@ -14,6 +14,7 @@ from app.modules.production.dispatch.cart_route_rules import (
     peer_step_reject_reason,
 )
 from app.modules.production.production_models import FleetTask
+from app.modules.warehouse.item.item_model import Item
 from app.modules.warehouse.item_stock.item_stock_model import ItemStock
 from app.modules.warehouse.location_map.location_model import Location
 
@@ -191,6 +192,56 @@ class CartSelector:
             "No eligible cart found for item_id=%s, stage_level=%s (target_location=%s)",
             item_id,
             stage_level,
+            target_code,
+            extra={"station_code": target_code},
+        )
+        return None
+
+    def find_fifo_empty_rack(
+        self,
+        db: Session,
+        target_location: Optional[Location] = None,
+    ) -> Optional[ItemStock]:
+        """FIFO EMPTY rack at stage 0 in RAW_MATERIAL (FOR UPDATE SKIP LOCKED)."""
+        base_query = (
+            db.query(ItemStock)
+            .join(Location, ItemStock.location_id == Location.id)
+            .join(Item, Item.id == ItemStock.item_id)
+            .filter(
+                Item.is_empty_rack.is_(True),
+                ItemStock.current_stage_level == 0,
+                ItemStock.is_locked.is_(False),
+                ItemStock.is_active.is_(True),
+                ItemStock.status != "empty",
+                Location.location_type == "RAW_MATERIAL",
+                Location.is_active.is_(True),
+            )
+        )
+        if target_location is not None:
+            base_query = base_query.filter(ItemStock.location_id != target_location.id)
+
+        selected_cart = (
+            base_query.options(lazyload("*"))
+            .order_by(ItemStock.created_at.asc(), ItemStock.id.asc())
+            .with_for_update(of=ItemStock, skip_locked=True)
+            .first()
+        )
+        if selected_cart:
+            logger.info(
+                "Empty rack selected: container=%s (id=%s) at location_id=%s",
+                selected_cart.container_code,
+                selected_cart.id,
+                selected_cart.location_id,
+                extra={
+                    "container_code": selected_cart.container_code,
+                    "station_code": str(selected_cart.location_id),
+                },
+            )
+            return selected_cart
+
+        target_code = target_location.location_code if target_location else None
+        logger.warning(
+            "No eligible empty rack found (target_location=%s)",
             target_code,
             extra={"station_code": target_code},
         )

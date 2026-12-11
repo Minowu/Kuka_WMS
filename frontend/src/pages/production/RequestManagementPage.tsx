@@ -34,6 +34,7 @@ const REQUEST_TYPE_LABELS: Record<string, { label: string; color: string }> = {
   CALL_CNC: { label: 'Gọi phôi vào máy CNC', color: 'blue' },
   PULL_RAW_MATERIAL: { label: 'Gọi phôi thô vào CNC', color: 'blue' },
   CALL_MATERIAL: { label: 'Gọi phôi vào CNC', color: 'blue' },
+  CALL_EMPTY_RACK: { label: 'Gọi xe rỗng vào CNC', color: 'orange' },
   MOVE_NEXT_STAGE: { label: 'Chuyển sang công đoạn kế', color: 'purple' },
   MOVE_BETWEEN_CNC: { label: 'Chuyển giữa máy CNC', color: 'purple' },
   MOVE_TO_WASH: { label: 'Chuyển sang Tẩy Rửa', color: 'cyan' },
@@ -483,6 +484,7 @@ export default function RequestManagementPage() {
                   label: 'Chuyển giữa máy CNC',
                 },
                 { value: 'MOVE_TO_WASH', label: 'Chuyển sang Tẩy Rửa' },
+                { value: 'CALL_EMPTY_RACK', label: 'Gọi xe rỗng vào CNC' },
                 { value: 'RETURN_EMPTY_CART', label: 'Trả xe rỗng về bãi' },
               ]}
             />

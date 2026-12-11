@@ -22,7 +22,7 @@ import {
   Space,
   message,
 } from "@/components/ui";
-import { Popconfirm, Tooltip, Tag } from "antd";
+import { Checkbox, Popconfirm, Tooltip, Tag } from "antd";
 import {
   useItems,
   useCreateItem,
@@ -90,6 +90,7 @@ export default function ItemPage() {
     createForm.resetFields();
     createForm.setFieldsValue({
       standard_quantity_per_cart: 120,
+      is_empty_rack: false,
     });
     setIsCreateOpen(true);
   };
@@ -108,6 +109,7 @@ export default function ItemPage() {
         name: values.name.trim(),
         description: values.description?.trim() || null,
         standard_quantity_per_cart: Number(values.standard_quantity_per_cart ?? 120),
+        is_empty_rack: Boolean(values.is_empty_rack),
         warehouse_id: targetWarehouseId,
         details,
       },
@@ -131,6 +133,7 @@ export default function ItemPage() {
       sku: record.sku,
       name: record.name,
       standard_quantity_per_cart: record.standard_quantity_per_cart ?? 120,
+      is_empty_rack: Boolean(record.is_empty_rack),
       description: record.description ?? "",
     });
   };
@@ -145,6 +148,7 @@ export default function ItemPage() {
           name: values.name.trim(),
           description: values.description?.trim() || null,
           standard_quantity_per_cart: Number(values.standard_quantity_per_cart ?? 120),
+          is_empty_rack: Boolean(values.is_empty_rack),
         },
       });
       message.success("Cập nhật Model sản phẩm thành công!");
@@ -407,7 +411,7 @@ export default function ItemPage() {
           layout="vertical"
           onFinish={handleCreate}
           className="mt-4 space-y-3"
-          initialValues={{ standard_quantity_per_cart: 120 }}
+          initialValues={{ standard_quantity_per_cart: 120, is_empty_rack: false }}
         >
           <Form.Item
             name="sku"
@@ -439,6 +443,10 @@ export default function ItemPage() {
               placeholder="120"
               className="w-full"
             />
+          </Form.Item>
+
+          <Form.Item name="is_empty_rack" valuePropName="checked">
+            <Checkbox>Là xe rỗng (EMPTY)</Checkbox>
           </Form.Item>
 
           <Form.Item name="description" label="Mô tả kỹ thuật (tùy chọn)">
@@ -550,6 +558,10 @@ export default function ItemPage() {
               placeholder="120"
               className="w-full"
             />
+          </Form.Item>
+
+          <Form.Item name="is_empty_rack" valuePropName="checked">
+            <Checkbox>Là xe rỗng (EMPTY)</Checkbox>
           </Form.Item>
 
           <Form.Item name="description" label="Mô tả kỹ thuật">

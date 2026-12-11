@@ -5,6 +5,7 @@ export interface Item {
   description?: string | null
   base_unit?: string | null
   standard_quantity_per_cart?: number
+  is_empty_rack?: boolean
   warehouse_id: number
   supplier?: string | null
   details?: Record<string, unknown>
@@ -40,6 +41,7 @@ export type CreateItemInput = {
   description?: string | null
   base_unit?: number | null
   standard_quantity_per_cart?: number
+  is_empty_rack?: boolean
   warehouse_id: number
   supplier?: string
   details?: Record<string, unknown>

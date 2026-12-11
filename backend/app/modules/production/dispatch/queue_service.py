@@ -148,12 +148,15 @@ class QueueService:
                 continue
 
             dest_loc = db.query(Location).filter(Location.id == req.destination_location_id).first()
-            cart = self.selector.find_fifo_available_cart(
-                db,
-                item_id=req.item_id,
-                stage_level=req.required_stage_level,
-                target_location=dest_loc,
-            )
+            if req.request_type == "CALL_EMPTY_RACK":
+                cart = self.selector.find_fifo_empty_rack(db, target_location=dest_loc)
+            else:
+                cart = self.selector.find_fifo_available_cart(
+                    db,
+                    item_id=req.item_id,
+                    stage_level=req.required_stage_level,
+                    target_location=dest_loc,
+                )
             if cart and lock_and_dispatch_fn:
                 try:
                     # Gate trước dequeue để tránh RESOLVED giả rồi rollback khi peer chặn.

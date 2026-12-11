@@ -21,3 +21,11 @@ class ICartFinder(ABC):
         destination_location_id: int,
     ) -> Optional[AvailableCartRef]:
         raise NotImplementedError
+
+    @abstractmethod
+    def find_fifo_empty_rack(
+        self,
+        destination_location_id: int,
+    ) -> Optional[AvailableCartRef]:
+        """Find EMPTY rack cart at stage 0 in RAW_MATERIAL (FIFO)."""
+        raise NotImplementedError

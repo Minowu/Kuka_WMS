@@ -20,7 +20,13 @@ from app.infrastructure.persistence.sqlalchemy.mappers.production_mapper import 
 )
 from app.modules.production.dispatch.cart_selector import CartSelector
 from app.modules.production.dispatch.queue_service import QueueService
-from app.modules.production.production_models import TransportRequest as TransportRequestORM
+from app.modules.production.production_models import (
+    ProductionRoute,
+    RouteStep,
+    RouteStepMachine,
+    TransportRequest as TransportRequestORM,
+)
+from app.modules.warehouse.item.item_model import Item
 from app.modules.warehouse.item_stock.item_stock_model import ItemStock
 from app.modules.warehouse.location_map.location_model import Location
 from app.socket.event_bus import publish_event, resolve_location_recipient_user_ids
@@ -66,6 +72,44 @@ class CartSelectorStageResolver(IStageResolver):
         input_lvl, _, _ = self._selector.get_stage_info_for_machine(self._db, loc, item_id)
         return input_lvl
 
+    def is_empty_rack_item(self, item_id: int) -> bool:
+        item = self._db.query(Item).filter(Item.id == item_id).first()
+        if not item:
+            raise ValueError(f"Không tìm thấy Model (Item ID={item_id}).")
+        return bool(item.is_empty_rack)
+
+    def resolve_target_for_empty_rack(self, location_id: int) -> tuple[int, int]:
+        loc = self._db.query(Location).filter(Location.id == location_id).first()
+        if not loc:
+            raise ValueError("Vị trí đích (Location) không tồn tại hoặc đã bị khóa.")
+        if not loc.machine_id:
+            raise ValueError(
+                f"Vị trí '{loc.location_code}' chưa gắn máy CNC nên không thể gọi xe rỗng."
+            )
+
+        row = (
+            self._db.query(RouteStep, ProductionRoute, Item)
+            .join(RouteStepMachine, RouteStepMachine.route_step_id == RouteStep.id)
+            .join(ProductionRoute, ProductionRoute.id == RouteStep.route_id)
+            .join(Item, Item.id == ProductionRoute.item_id)
+            .filter(
+                RouteStepMachine.machine_id == loc.machine_id,
+                ProductionRoute.is_active.is_(True),
+                Item.is_empty_rack.is_(False),
+            )
+            .order_by(RouteStep.stage_level.asc(), RouteStep.step_number.asc())
+            .first()
+        )
+        if not row:
+            raise ValueError(
+                f"Máy CNC tại vị trí '{loc.location_code}' không có quy trình model thực tế "
+                f"đang active. Không thể gọi xe rỗng."
+            )
+
+        step, _route, real_item = row
+        required_stage = max(int(step.stage_level) - 1, 0)
+        return int(real_item.id), required_stage
+
 
 class CartSelectorFinder(ICartFinder):
     def __init__(self, db: Session, selector: CartSelector):
@@ -85,6 +129,20 @@ class CartSelectorFinder(ICartFinder):
             stage_level=stage_level,
             target_location=loc,
         )
+        if not cart:
+            return None
+        return AvailableCartRef(
+            id=cart.id,
+            container_code=cart.container_code,
+            location_id=cart.location_id,
+        )
+
+    def find_fifo_empty_rack(
+        self,
+        destination_location_id: int,
+    ) -> Optional[AvailableCartRef]:
+        loc = self._db.query(Location).filter(Location.id == destination_location_id).first()
+        cart = self._selector.find_fifo_empty_rack(self._db, target_location=loc)
         if not cart:
             return None
         return AvailableCartRef(

@@ -35,6 +35,7 @@ class Item(Base):
     name = Column(String(255), nullable=False)
     description = Column(Text)
     standard_quantity_per_cart = Column(Integer, nullable=False, default=120, server_default="120")
+    is_empty_rack = Column(Boolean, nullable=False, default=False, server_default="false")
     base_unit_id = Column("base_unit", Integer, nullable=True)
     warehouse_id = Column(Integer, ForeignKey("warehouse.id"), nullable=False, index=True)
     details = Column(

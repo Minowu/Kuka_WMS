@@ -42,6 +42,7 @@ def _serialize_item_for_response(data: Any) -> Any:
             "description": data.description if getattr(data, "description", None) is not None else details.get("description"),
             "base_unit": str(details.get("base_unit")) if details.get("base_unit") else None,
             "standard_quantity_per_cart": getattr(data, "standard_quantity_per_cart", None) or 120,
+            "is_empty_rack": bool(data.is_empty_rack),
             "warehouse_id": data.warehouse_id,
             "supplier": str(getattr(data, "supplier", None) or details.get("supplier")) if (getattr(data, "supplier", None) or details.get("supplier")) else None,
             "details": details,
@@ -61,6 +62,7 @@ class ItemCreate(BaseModel):
     description: Optional[str] = None
     base_unit: Optional[int] = None
     standard_quantity_per_cart: int = Field(default=120, gt=0)
+    is_empty_rack: bool = False
     warehouse_id: int
     supplier: Optional[str] = Field(default=None, max_length=100)
     details: Optional[dict[str, Any]] = None
@@ -73,6 +75,7 @@ class ItemUpdate(BaseModel):
     description: Optional[str] = None
     base_unit: Optional[int] = None
     standard_quantity_per_cart: Optional[int] = Field(None, gt=0)
+    is_empty_rack: Optional[bool] = None
     warehouse_id: Optional[int] = None
     supplier: Optional[str] = Field(None, max_length=100)
     details: Optional[dict[str, Any]] = None
@@ -87,6 +90,7 @@ class ItemResponse(BaseModel):
     description: Optional[str] = None
     base_unit: Optional[str] = None
     standard_quantity_per_cart: Optional[int] = 120
+    is_empty_rack: bool = False
     warehouse_id: int
     supplier: Optional[str] = None
     details: dict[str, Any] = Field(default_factory=dict)

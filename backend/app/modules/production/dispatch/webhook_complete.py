@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.logger import bind_context, get_logger
 from app.modules.production.dispatch.kuka_fleet_client import KukaFleetClient
 from app.modules.production.production_models import FleetTask
+from app.modules.warehouse.item.item_model import Item
 from app.modules.warehouse.item_stock.item_stock_model import ItemStock
 from app.modules.warehouse.location_map.location_model import Location
 from app.socket.event_bus import publish_event, resolve_location_recipient_user_ids
@@ -124,6 +125,40 @@ def complete_fleet_task(
                 cart.is_locked = False
                 cart.locked_by_mission_code = None
                 cart.status = "available"
+
+                if req_type == "CALL_EMPTY_RACK" and fleet_task.request:
+                    real_item_id = fleet_task.request.item_id
+                    target_stage = int(fleet_task.request.required_stage_level or 0)
+                    real_item = (
+                        db.query(Item).filter(Item.id == real_item_id).first()
+                        if real_item_id
+                        else None
+                    )
+                    std_qty = (
+                        getattr(real_item, "standard_quantity_per_cart", None) if real_item else None
+                    ) or 120
+                    old_item_id = cart.item_id
+                    old_stage = cart.current_stage_level
+                    old_qty = cart.quantity
+                    cart.item_id = real_item_id
+                    cart.current_stage_level = target_stage
+                    cart.quantity = std_qty
+                    logger.info(
+                        "CALL_EMPTY_RACK cart switch: container=%s item_id %s -> %s, "
+                        "stage %s -> %s, quantity %s -> %s",
+                        cart.container_code,
+                        old_item_id,
+                        real_item_id,
+                        old_stage,
+                        target_stage,
+                        old_qty,
+                        std_qty,
+                        extra={
+                            "container_code": cart.container_code,
+                            "transport_request_id": fleet_task.request_id,
+                            "mission_code": mission_code,
+                        },
+                    )
 
     loc_ids = sorted(
         {

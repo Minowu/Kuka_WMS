@@ -75,30 +75,52 @@ class CallMaterialUseCase:
         dest = self._location_guard.get_active_destination(request.destination_location_id)
         self._location_guard.ensure_location_free(dest.id, dest.location_code)
 
-        required_stage = request.required_stage_level
-        if required_stage is None:
-            required_stage = self._stage_resolver.resolve_required_stage(dest.id, request.item_id)
+        is_empty_call = self._stage_resolver.is_empty_rack_item(request.item_id)
+        if is_empty_call:
+            request_item_id, required_stage = self._stage_resolver.resolve_target_for_empty_rack(
+                dest.id
+            )
+            queue_stage = 0
+        else:
+            request_item_id = request.item_id
+            required_stage = request.required_stage_level
+            if required_stage is None:
+                required_stage = self._stage_resolver.resolve_required_stage(
+                    dest.id, request.item_id
+                )
+            queue_stage = required_stage
 
         bind_context(station_code=dest.location_code, machine_code=dest.machine_code)
         logger.info(
             "call_material input: destination_location_id=%s (%s), machine=%s, item_id=%s, "
-            "required_stage_level=%s, priority=%s, created_by=%s",
+            "request_item_id=%s, required_stage_level=%s, is_empty_call=%s, priority=%s, created_by=%s",
             dest.id,
             dest.location_code,
             dest.machine_code,
             request.item_id,
+            request_item_id,
             required_stage,
+            is_empty_call,
             request.priority,
             request.operator_id,
         )
 
-        transport_req = TransportRequest.create_call_cnc(
-            item_id=request.item_id,
-            destination_location_id=dest.id,
-            required_stage_level=required_stage,
-            created_by=request.operator_id,
-            priority=request.priority,
-        )
+        if is_empty_call:
+            transport_req = TransportRequest.create_call_empty_rack(
+                item_id=request_item_id,
+                destination_location_id=dest.id,
+                required_stage_level=required_stage,
+                created_by=request.operator_id,
+                priority=request.priority,
+            )
+        else:
+            transport_req = TransportRequest.create_call_cnc(
+                item_id=request_item_id,
+                destination_location_id=dest.id,
+                required_stage_level=required_stage,
+                created_by=request.operator_id,
+                priority=request.priority,
+            )
         transport_req = self._transport_request_repo.save(transport_req)
         bind_context(transport_request_id=transport_req.id)
         logger.info(
@@ -106,14 +128,18 @@ class CallMaterialUseCase:
             transport_req.id,
             "new",
             RequestStatus.PENDING.value,
-            f"Material requested for station {dest.location_code} (item_id={request.item_id})",
+            f"Material requested for station {dest.location_code} "
+            f"(item_id={request_item_id}, type={transport_req.request_type})",
         )
 
-        cart = self._cart_finder.find_fifo_available_cart(
-            item_id=request.item_id,
-            stage_level=required_stage,
-            destination_location_id=dest.id,
-        )
+        if is_empty_call:
+            cart = self._cart_finder.find_fifo_empty_rack(destination_location_id=dest.id)
+        else:
+            cart = self._cart_finder.find_fifo_available_cart(
+                item_id=request_item_id,
+                stage_level=required_stage,
+                destination_location_id=dest.id,
+            )
 
         if cart:
             logger.info(
@@ -130,15 +156,17 @@ class CallMaterialUseCase:
             )
         else:
             logger.info(
-                "call_material candidate decision: no eligible cart for item_id=%s, stage_level=%s; queuing",
-                request.item_id,
-                required_stage,
+                "call_material candidate decision: no eligible cart for item_id=%s, "
+                "queue_stage=%s, is_empty_call=%s; queuing",
+                request_item_id,
+                queue_stage,
+                is_empty_call,
             )
             transport_req.mark_queued_for_cart()
             transport_req = self._transport_request_repo.save(transport_req)
             self._transport_queue.enqueue_waiting_cart(
                 request_id=transport_req.id,
-                target_stage_level=required_stage,
+                target_stage_level=queue_stage,
                 priority=request.priority,
             )
 

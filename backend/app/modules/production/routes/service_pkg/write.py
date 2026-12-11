@@ -40,7 +40,9 @@ from app.modules.production.routes.service_pkg.compatibility import (
     validate_route_compatibility,
 )
 from app.modules.production.routes.service_pkg.helpers import (
+    _collect_route_machine_ids,
     _find_blocking_cnc_wip_or_request,
+    _find_machine_conflict,
     _get_or_create_machine,
     _sync_step_machines,
     _to_route_response,
@@ -133,6 +135,17 @@ def create_route(db: Session, payload: ProductionRouteCreate) -> ProductionRoute
             warehouse_id=item.warehouse_id,
         )
 
+    if route.is_active:
+        conflict_msg = _find_machine_conflict(
+            db,
+            route.item_id,
+            _collect_route_machine_ids(db, route.id),
+            exclude_route_id=route.id,
+        )
+        if conflict_msg:
+            db.rollback()
+            raise ValueError(conflict_msg)
+
     db.commit()
     log.info(
         "Route created: id=%s, route_code=%s, route_name=%s, item_id=%s, version=%s, is_active=%s, steps_count=%s",
@@ -218,6 +231,14 @@ def update_route(
                     f"Không thể kích hoạt quy trình '{route.route_name}' ({route.route_code}) "
                     f"thay thế quy trình hiện tại vì {detail_msg}."
                 )
+            conflict_msg = _find_machine_conflict(
+                db,
+                route.item_id,
+                _collect_route_machine_ids(db, route.id),
+                exclude_route_id=route.id,
+            )
+            if conflict_msg:
+                raise ValueError(conflict_msg)
             db.query(ProductionRoute).filter(
                 ProductionRoute.item_id == route.item_id,
                 ProductionRoute.id != route.id,
@@ -283,6 +304,17 @@ def update_route(
                 step_data.allowed_machines,
                 warehouse_id=warehouse_id,
             )
+
+        if route.is_active:
+            conflict_msg = _find_machine_conflict(
+                db,
+                route.item_id,
+                _collect_route_machine_ids(db, route.id),
+                exclude_route_id=route.id,
+            )
+            if conflict_msg:
+                db.rollback()
+                raise ValueError(conflict_msg)
 
     db.commit()
     log.info(
@@ -354,6 +386,15 @@ def activate_route(db: Session, route_id: int) -> ProductionRouteDetailResponse:
                 f"Không thể kích hoạt quy trình '{route.route_name}' ({route.route_code}) "
                 f"vì hiện {detail_msg}."
             )
+
+        conflict_msg = _find_machine_conflict(
+            db,
+            route.item_id,
+            _collect_route_machine_ids(db, route.id),
+            exclude_route_id=route.id,
+        )
+        if conflict_msg:
+            raise ValueError(conflict_msg)
 
         db.query(ProductionRoute).filter(
             ProductionRoute.item_id == route.item_id,
