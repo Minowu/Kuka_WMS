@@ -322,7 +322,7 @@ class WebhookHandler:
             "EXCEPTION",
             "TERMINATED",
             "TIMEOUT",
-            "ERROR",
+            #"ERROR", #Turn off this status due to KUKA enable this status and send when user hits the EMG
         ):
             term_status = "cancelled" if "cancel" in raw_status.lower() else "failed"
             err_msg = msg or f"Fleet reported {raw_status}"
