@@ -5,6 +5,7 @@ import type { ColumnsType } from "antd/es/table";
 import { useAppStore } from "@/store/useAppStore";
 import { useNotifications } from "@/hooks/useNotification";
 import type { Notification, NotificationType } from "@/types/notification";
+import AlarmSettingsPanel from "@/components/alarm/AlarmSettingsPanel";
 import dayjs from "dayjs";
 
 function renderSeverityTag(type: NotificationType | string) {
@@ -106,6 +107,8 @@ export default function NotificationPage() {
           Danh sách cảnh báo chưa xử lý theo kho đang chọn
         </p>
       </div>
+
+      <AlarmSettingsPanel />
 
       {!warehouseId ? (
         <Card className="p-6 text-center text-slate-500">

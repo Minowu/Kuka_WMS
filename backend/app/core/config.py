@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     map_background_public_url: str = "/maps/ALK_CNC_floor_1_08_11.png"
     map_background_max_bytes: int = 25 * 1024 * 1024
 
+    alarm_monitor_base_url: str = "http://192.168.9.250:2040"
+    alarm_monitor_timeout_seconds: float = 3
+    alarm_poll_hint_seconds: int = 5
+
     @field_validator("manual_warehouse_ids", mode="before")
     @classmethod
     def parse_manual_warehouse_ids(cls, value: object) -> list[int]:

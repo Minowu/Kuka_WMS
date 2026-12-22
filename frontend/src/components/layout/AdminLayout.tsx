@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import AlarmHost from '@/components/alarm/AlarmHost'
 
 /** Layout trang admin — scroll content, padding chuẩn. Zoom map interactive thuộc canvas riêng. */
 export default function AdminLayout() {
@@ -8,7 +9,7 @@ export default function AdminLayout() {
     <div className="flex h-screen w-screen overflow-hidden">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="shrink-0 border-b border-stripe-hairline bg-panel px-5 shadow-stripe-1">
+        <header className="relative z-50 shrink-0 border-b border-stripe-hairline bg-panel px-5 shadow-stripe-1">
           <div className="h-16">
             <Header />
           </div>
@@ -18,6 +19,7 @@ export default function AdminLayout() {
           <Outlet />
         </main>
       </div>
+      <AlarmHost />
     </div>
   )
 }
