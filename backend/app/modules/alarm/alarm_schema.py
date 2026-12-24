@@ -17,6 +17,7 @@ class AlarmStateResponse(BaseModel):
     kuka_source_ok: bool
     kuka_source_age: Optional[float] = None
     robots: list[AlarmRobot]
+    polled_at: float = 0
 
 
 class AlarmSettingsUpdate(BaseModel):

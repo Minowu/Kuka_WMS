@@ -1,0 +1,100 @@
+:root {
+  font-family: "Segoe UI", Arial, sans-serif;
+  color: #111827;
+  background: #e5e7eb;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #e5e7eb;
+  transition: background 0.2s ease;
+}
+
+.page-alert {
+  background: #7f1d1d;
+}
+
+.panel {
+  width: min(520px, 100%);
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.12);
+}
+
+.page-alert .panel {
+  outline: 4px solid #fecaca;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+}
+
+.lead {
+  margin: 0 0 20px;
+  color: #4b5563;
+}
+
+.meta {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 20px;
+}
+
+.meta div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  background: #f3f4f6;
+  border-radius: 8px;
+}
+
+dt {
+  color: #6b7280;
+}
+
+dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.alarm-btn,
+.sound-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.alarm-btn {
+  margin-bottom: 10px;
+  background: #b91c1c;
+}
+
+.sound-btn {
+  background: #111827;
+}

@@ -1,8 +1,8 @@
+from time import time
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.modules.alarm.alarm_client import fetch_monitor_state
 from app.modules.alarm.alarm_model import SETTINGS_ID, AlarmSetting
 from app.modules.alarm.alarm_schema import (
     AlarmRobot,
@@ -63,9 +63,13 @@ def _read_kuka_source(payload: dict[str, Any]) -> tuple[bool, Optional[float]]:
     return ok, age
 
 
-def get_alarm_state(db: Session) -> AlarmStateResponse:
+def build_alarm_state(
+    db: Session,
+    payload: Optional[dict[str, Any]],
+    polled_at: Optional[float] = None,
+) -> AlarmStateResponse:
     settings_row = get_or_create_settings(db)
-    payload = fetch_monitor_state()
+    stamp = time() if polled_at is None else polled_at
     if payload is None:
         return AlarmStateResponse(
             alarm_enabled=settings_row.alarm_enabled,
@@ -74,6 +78,7 @@ def get_alarm_state(db: Session) -> AlarmStateResponse:
             kuka_source_ok=False,
             kuka_source_age=None,
             robots=[],
+            polled_at=stamp,
         )
 
     robots_raw = payload.get("robots")
@@ -92,6 +97,7 @@ def get_alarm_state(db: Session) -> AlarmStateResponse:
         kuka_source_ok=kuka_source_ok,
         kuka_source_age=kuka_source_age,
         robots=robots,
+        polled_at=stamp,
     )
 
 

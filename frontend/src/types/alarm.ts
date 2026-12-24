@@ -1,7 +1,5 @@
 export const SAFE_STATUSES = new Set(["IDLE", "PARKING", "CHARGING", "EXECUTING"]);
 export const KUKA_STALE_AGE_SECONDS = 15;
-export const ALARM_POLL_MS = 5000;
-
 export interface AlarmRobot {
   id: string;
   status: string | null;
@@ -16,6 +14,7 @@ export interface AlarmState {
   kuka_source_ok: boolean;
   kuka_source_age: number | null;
   robots: AlarmRobot[];
+  polled_at: number;
 }
 
 export interface AlarmSettingsUpdate {

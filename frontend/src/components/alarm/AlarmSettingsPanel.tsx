@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { Switch } from "antd";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Button, Card, InputNumber, message } from "@/components/ui";
 import { patchAlarmSettingsApi } from "@/api/alarm";
 import {
   requestAlarmNotificationPermission,
   unlockAlarmAudio,
 } from "@/hooks/useAlarmController";
-import { ALARM_STATE_QUERY_KEY, useAlarmState } from "@/hooks/useAlarmState";
+import { useAlarmState } from "@/hooks/useAlarmState";
+import { useAlarmStore } from "@/store/useAlarmStore";
 import { useAuthStore } from "@/store/useAuthStore";
-import type { AlarmSettingsUpdate, AlarmState } from "@/types/alarm";
+import type { AlarmSettingsUpdate } from "@/types/alarm";
 
 function clampConfirmPolls(value: number): number {
   return Math.min(20, Math.max(1, Math.round(value)));
@@ -17,19 +18,18 @@ function clampConfirmPolls(value: number): number {
 
 export default function AlarmSettingsPanel() {
   const isAdmin = !!useAuthStore((s) => s.user?.access?.is_admin);
-  const queryClient = useQueryClient();
   const { data } = useAlarmState();
+  const applySettings = useAlarmStore((s) => s.applySettings);
   const [confirmPolls, setConfirmPolls] = useState(3);
 
   const mutation = useMutation({
     mutationFn: (payload: AlarmSettingsUpdate) => patchAlarmSettingsApi(payload),
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ALARM_STATE_QUERY_KEY });
-    },
     onSuccess: (settings) => {
-      queryClient.setQueryData<AlarmState>(ALARM_STATE_QUERY_KEY, (old) =>
-        old ? { ...old, ...settings } : old,
-      );
+      applySettings({
+        alarm_enabled: settings.alarm_enabled,
+        confirm_polls: settings.confirm_polls,
+        monitor_ok: data?.monitor_ok ?? true,
+      });
     },
   });
 

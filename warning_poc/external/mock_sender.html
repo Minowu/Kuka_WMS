@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>External Warning Simulator</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 30px;
+            background: #f3f4f6;
+        }
+
+        .container {
+            max-width: 640px;
+            margin: auto;
+            padding: 25px;
+            background: white;
+            border-radius: 10px;
+        }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .start {
+            background: #dc2626;
+        }
+
+        .stop {
+            background: #16a34a;
+        }
+
+        #result {
+            margin-top: 20px;
+            padding: 12px;
+            background: #eee;
+            word-break: break-word;
+            white-space: pre-wrap;
+            max-height: 420px;
+            overflow: auto;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h2>External Warning Simulator</h2>
+
+    <p>TRIGGER sets robot 1001 to ABNORMAL. STOP sets every robot to IDLE.</p>
+
+    <button class="start" onclick="sendSnapshot('trigger')">
+        TRIGGER WARNING
+    </button>
+
+    <button class="stop" onclick="sendSnapshot('stop')">
+        STOP WARNING
+    </button>
+
+    <div id="result">
+        Waiting for action...
+    </div>
+
+</div>
+
+<script>
+
+const API_URL = "http://localhost:8000";
+const ROBOT_IDS = ["1001","1002","1003","1004","1005","1006","1007","1008","1009","1010","1011","1012"];
+
+function buildRobot(id, status, info) {
+    return {
+        id: id,
+        kuka: {
+            status: status,
+            connection: "CONNECTED",
+            info: info
+        }
+    };
+}
+
+function buildSnapshot(mode) {
+    const robots = ROBOT_IDS.map((id) => {
+        if (mode === "trigger" && id === "1001") {
+            return buildRobot(id, "ABNORMAL", "[Job 1189][Manual Mode]");
+        }
+        return buildRobot(id, "IDLE", "[Idle]");
+    });
+
+    return {
+        poll: 5,
+        sources: {
+            kuka: { ok: true, age: 0 }
+        },
+        robots: robots
+    };
+}
+
+async function sendSnapshot(mode) {
+    const result = document.getElementById("result");
+    const snapshot = buildSnapshot(mode);
+    result.innerText = "Sending snapshot...";
+
+    try {
+        const response = await fetch(
+            `${API_URL}/api/mock/state`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(snapshot)
+            }
+        );
+
+        const data = await response.json();
+        result.innerText = JSON.stringify(
+            { mode: mode, response: data, snapshot: snapshot },
+            null,
+            2
+        );
+    } catch (error) {
+        result.innerText = "Request failed: " + error.message;
+    }
+}
+
+</script>
+
+</body>
+</html>

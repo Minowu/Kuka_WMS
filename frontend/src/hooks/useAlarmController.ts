@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useAlarmState } from "@/hooks/useAlarmState";
+import { useAlarmSocket } from "@/realtime/useAlarmSocket";
 import { useAlarmStore } from "@/store/useAlarmStore";
 import { isRobotFault, type AlarmState } from "@/types/alarm";
 
@@ -58,25 +59,16 @@ function notifyIfHidden(state: AlarmState | undefined): void {
 }
 
 export function useAlarmController() {
-  const { data, dataUpdatedAt, isError, isFetched } = useAlarmState();
+  useAlarmSocket();
+  const { data, isError } = useAlarmState();
   const isAlarmActive = useAlarmStore((s) => s.isAlarmActive);
-  const applyPoll = useAlarmStore((s) => s.applyPoll);
-  const applySettings = useAlarmStore((s) => s.applySettings);
-  const resetRuntime = useAlarmStore((s) => s.resetRuntime);
   const wasActiveRef = useRef(false);
 
   useEffect(() => {
     if (isError) {
-      resetRuntime();
-      return;
+      useAlarmStore.getState().resetRuntime();
     }
-    if (!data || !isFetched) return;
-    if (dataUpdatedAt > 0) {
-      applyPoll(data, dataUpdatedAt);
-      return;
-    }
-    applySettings(data);
-  }, [data, dataUpdatedAt, isError, isFetched, applyPoll, applySettings, resetRuntime]);
+  }, [isError]);
 
   useEffect(() => {
     if (isAlarmActive) {

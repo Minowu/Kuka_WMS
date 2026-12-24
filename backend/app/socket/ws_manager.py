@@ -324,7 +324,7 @@ ws_manager = WebsocketManager()
 ws_router = APIRouter(tags=["WebSocket Realtime"])
 
 
-def _authenticate_ws_token(token: str) -> Optional[dict[str, Any]]:
+def authenticate_ws_token(token: str) -> Optional[dict[str, Any]]:
     """
     Giải mã `access_token` và kiểm tra tài khoản trong DB bằng một session cực ngắn.
     Trả về thông tin `{user_id, username, is_admin, exp}` nếu hợp lệ, ngược lại trả về `None`.
@@ -395,7 +395,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         return
 
     token = str(auth_msg.get("token") or "").strip()
-    user_info = _authenticate_ws_token(token)
+    user_info = authenticate_ws_token(token)
     if not user_info:
         with contextlib.suppress(Exception):
             logger.warning("[WS] Auth FAILED: Invalid or expired token"); await websocket.close(code=WS_CLOSE_AUTH_FAILED, reason="Invalid or expired token")

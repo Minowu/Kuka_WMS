@@ -16,7 +16,7 @@ Thuật ngữ:
 ## 1. Việc đã chốt, không đổi khi code
 
 1. Bảng `alarm_settings`: `alarm_enabled` mặc định `false`, `confirm_polls` mặc định `3`
-2. FE không gọi `192.168.9.250:2040`
+2. FE không gọi trong product:`192.168.9.250:2040`, gọi trong dev:`192.168` //Điền vào đây
 3. BE gọi monitor, FE poll API WMS mỗi 5s
 4. Safe status: `IDLE`, `PARKING`, `CHARGING`, `EXECUTING`
 5. `kuka == null` hoặc `status` rỗng → robot lỗi

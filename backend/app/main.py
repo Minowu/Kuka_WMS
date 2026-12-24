@@ -20,6 +20,7 @@ from app.core.observability import RequestLoggingMiddleware, install_exception_h
 from app.modules.client_logs.client_logs_api import router as client_logs_router
 from app.modules.audit.audit_api import router as audit_router
 from app.modules.alarm.alarm_api import alarm_router
+from app.modules.alarm.alarm_hub import alarm_hub
 import redis
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -40,6 +41,8 @@ async def lifespan(app: FastAPI):
 
         await ws_manager.start()
         logger.info("Websocket manager started")
+        await alarm_hub.start()
+        logger.info("Alarm hub started")
     except redis.RedisError as e:
         logger.error("Redis connection failed: %s", e)
         raise RuntimeError("Cannot connect to Redis") from e
@@ -51,6 +54,8 @@ async def lifespan(app: FastAPI):
             logger.info("Stopping app")
             await ws_manager.stop()
             logger.info("Websocket manager stopped")
+            await alarm_hub.stop()
+            logger.info("Alarm hub stopped")
         except Exception as e:
             logger.warning("Error during lifespan shutdown: %s", e)
 

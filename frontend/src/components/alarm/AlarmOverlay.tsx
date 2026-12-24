@@ -6,7 +6,7 @@ export default function AlarmOverlay() {
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-red-600/50 pointer-events-none"
+      className="fixed inset-0 z-[60] bg-red-600/40 pointer-events-none"
       aria-hidden
     />
   );

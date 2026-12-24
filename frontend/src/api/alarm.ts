@@ -1,10 +1,5 @@
 import axiosInstance from "./axiosInstance";
-import type { AlarmSettings, AlarmSettingsUpdate, AlarmState } from "@/types/alarm";
-
-export const getAlarmStateApi = async (): Promise<AlarmState> => {
-  const { data } = await axiosInstance.get<AlarmState>("/api/v1/alarm/state");
-  return data;
-};
+import type { AlarmSettings, AlarmSettingsUpdate } from "@/types/alarm";
 
 export const patchAlarmSettingsApi = async (
   payload: AlarmSettingsUpdate,
