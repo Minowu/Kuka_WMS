@@ -1,15 +1,28 @@
+from datetime import datetime, timedelta, timezone
 from time import time
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.modules.alarm.alarm_model import SETTINGS_ID, AlarmSetting
+from app.core.config import settings
+from app.core.logger import get_logger
+from app.modules.alarm.alarm_model import (
+    EVENT_TEXT_MAX_LENGTH,
+    SETTINGS_ID,
+    AlarmEvent,
+    AlarmSetting,
+)
 from app.modules.alarm.alarm_schema import (
+    AlarmEventListResponse,
     AlarmRobot,
     AlarmSettingsResponse,
     AlarmSettingsUpdate,
     AlarmStateResponse,
 )
+
+NO_DATA_MESSAGE = "Không có dữ liệu từ KUKA"
+
+logger = get_logger("wms.alarm")
 
 
 def get_or_create_settings(db: Session) -> AlarmSetting:
@@ -30,20 +43,28 @@ def _as_text(value: Any) -> Optional[str]:
     return text or None
 
 
+def _join_alerts(alerts: Any) -> Optional[str]:
+    if not isinstance(alerts, list):
+        return _as_text(alerts)
+    texts = [text for text in map(_as_text, alerts) if text]
+    return "; ".join(texts) or None
+
+
 def _to_robot(raw: Any) -> Optional[AlarmRobot]:
     if not isinstance(raw, dict):
         return None
-    robot_id = _as_text(raw.get("id"))
-    if not robot_id:
-        return None
     kuka = raw.get("kuka")
     if not isinstance(kuka, dict):
-        return AlarmRobot(id=robot_id, status=None, connection=None, info=None)
+        kuka = {}
+    robot_id = _as_text(kuka.get("robot")) or _as_text(raw.get("id"))
+    if not robot_id:
+        return None
+    status = _as_text(kuka.get("status"))
     return AlarmRobot(
         id=robot_id,
-        status=_as_text(kuka.get("status")),
+        status=status,
         connection=_as_text(kuka.get("connection")),
-        info=_as_text(kuka.get("info")),
+        message=_join_alerts(kuka.get("alerts")) or _as_text(kuka.get("info")) or status,
     )
 
 
@@ -113,3 +134,47 @@ def update_alarm_settings(db: Session, body: AlarmSettingsUpdate) -> AlarmSettin
         alarm_enabled=row.alarm_enabled,
         confirm_polls=row.confirm_polls,
     )
+
+
+def record_alarm_events(db: Session, robots: list[AlarmRobot], polled_at: float) -> None:
+    occurred_at = datetime.fromtimestamp(polled_at, timezone.utc)
+    for robot in robots:
+        if not robot.id.isdecimal():
+            logger.warning("Skip alarm event, robot id is not a number: %s", robot.id)
+            continue
+        message = robot.message or NO_DATA_MESSAGE
+        db.add(
+            AlarmEvent(
+                robot_id=int(robot.id),
+                error_message=message[:EVENT_TEXT_MAX_LENGTH],
+                occurred_at=occurred_at,
+            )
+        )
+    db.commit()
+
+
+def list_alarm_events(db: Session, *, page: int, page_size: int) -> AlarmEventListResponse:
+    query = db.query(AlarmEvent)
+    items = (
+        query.order_by(AlarmEvent.occurred_at.desc(), AlarmEvent.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return AlarmEventListResponse(
+        items=items,
+        total=query.count(),
+        page=page,
+        page_size=page_size,
+    )
+
+
+def cleanup_expired_events(db: Session) -> int:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=settings.alarm_event_retention_days)
+    deleted = (
+        db.query(AlarmEvent)
+        .filter(AlarmEvent.occurred_at < cutoff)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return deleted

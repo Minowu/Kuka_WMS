@@ -84,6 +84,7 @@ class Settings(BaseSettings):
     alarm_monitor_base_url: str = "http://192.168.9.250:2040"
     alarm_monitor_timeout_seconds: float = 3
     alarm_poll_hint_seconds: int = 5
+    alarm_event_retention_days: int = 7
 
     @field_validator("manual_warehouse_ids", mode="before")
     @classmethod

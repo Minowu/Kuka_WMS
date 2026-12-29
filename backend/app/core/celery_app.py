@@ -26,6 +26,7 @@ celery_app = Celery(
     include=[
         "app.modules.production.production_celery_task",
         "app.modules.audit.audit_celery_task",
+        "app.modules.alarm.alarm_celery_task",
     ],
 )
 
@@ -72,6 +73,10 @@ celery_app.conf.update(
         },
         "cleanup-expired-audit-logs": {
             "task": "audit.cleanup_expired_logs",
+            "schedule": crontab(hour=2, minute=0),
+        },
+        "cleanup-expired-alarm-events": {
+            "task": "alarm.cleanup_expired_events",
             "schedule": crontab(hour=2, minute=0),
         },
     },

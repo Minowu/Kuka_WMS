@@ -334,8 +334,8 @@ def install_celery_signals() -> None:
         bind_context(celery_task_id=task_id)
         _chan(task).info(
             "Task start %s", getattr(task, "name", "?"),
-            extra={"task_id": task_id, "args": str(args)[:2000],
-                   "kwargs": str(kwargs)[:2000],
+            extra={"task_id": task_id, "task_args": str(args)[:2000],
+                   "task_kwargs": str(kwargs)[:2000],
                    "worker": getattr(req, "hostname", None) if req else None},
         )
 

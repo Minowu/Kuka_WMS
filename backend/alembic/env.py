@@ -41,7 +41,7 @@ from app.infrastructure.persistence.sqlalchemy.models.production_orm import (  #
     UserLocation,
 )
 from app.modules.audit.audit_model import ActionLog, AuditLog, Device  # noqa: F401
-from app.modules.alarm.alarm_model import AlarmSetting  # noqa: F401
+from app.modules.alarm.alarm_model import AlarmEvent, AlarmSetting  # noqa: F401
 
 target_metadata = Base.metadata
 
