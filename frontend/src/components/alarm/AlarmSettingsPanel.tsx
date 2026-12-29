@@ -24,13 +24,7 @@ export default function AlarmSettingsPanel() {
 
   const mutation = useMutation({
     mutationFn: (payload: AlarmSettingsUpdate) => patchAlarmSettingsApi(payload),
-    onSuccess: (settings) => {
-      applySettings({
-        alarm_enabled: settings.alarm_enabled,
-        confirm_polls: settings.confirm_polls,
-        monitor_ok: data?.monitor_ok ?? true,
-      });
-    },
+    onSuccess: applySettings,
   });
 
   useEffect(() => {

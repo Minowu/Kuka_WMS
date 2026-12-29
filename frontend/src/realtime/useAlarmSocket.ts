@@ -103,6 +103,7 @@ export function useAlarmSocket(): void {
               kuka_source_age:
                 typeof msg.kuka_source_age === "number" ? msg.kuka_source_age : null,
               robots: msg.robots,
+              fault_robot_ids: msg.fault_robot_ids ?? [],
               polled_at: Number(msg.polled_at) || Date.now() / 1000,
             });
           }

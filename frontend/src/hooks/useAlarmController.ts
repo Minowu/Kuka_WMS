@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useAlarmState } from "@/hooks/useAlarmState";
 import { useAlarmSocket } from "@/realtime/useAlarmSocket";
 import { useAlarmStore } from "@/store/useAlarmStore";
-import { isRobotFault, type AlarmState } from "@/types/alarm";
+import type { AlarmState } from "@/types/alarm";
 
 let alarmAudio: HTMLAudioElement | null = null;
 
@@ -43,15 +43,10 @@ function playAlarmAudio(): void {
   void audio.play().catch(() => undefined);
 }
 
-function faultRobotIds(state: AlarmState | undefined): string[] {
-  if (!state) return [];
-  return state.robots.filter(isRobotFault).map((robot) => robot.id);
-}
-
 function notifyIfHidden(state: AlarmState | undefined): void {
   if (!document.hidden) return;
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const ids = faultRobotIds(state);
+  const ids = state?.fault_robot_ids ?? [];
   const body = ids.length
     ? `Robot lỗi: ${ids.join(", ")}`
     : "Có robot không ở trạng thái an toàn";
