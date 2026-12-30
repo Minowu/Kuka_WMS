@@ -379,18 +379,19 @@ class KukaFleetClient:
         """Alias for fleet_container_out."""
         return self.fleet_container_out(location_code=location_code, container_code=container_code)
 
-    def fleet_cancel_task(self, mission_code: str) -> dict[str, Any]:
-        """
-        [FLEET API - POST /amr/missionCancel]
-        Cancel an active Fleet task by `missionCode`.
-        """
+    def fleet_cancel_task(
+        self,
+        mission_code: str,
+        cancel_mode: str = "FORCE",
+        db: Optional[Session] = None,
+    ) -> dict[str, Any]:
         request_id = f"CXL{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}{uuid.uuid4().hex[:4].upper()}"
         payload = {
             "requestId": request_id,
             "missionCode": mission_code,
             "containerCode": "",
             "position": "",
-            "cancelMode": "FORCE",
+            "cancelMode": cancel_mode,
         }
         return self._post_kuka(
             "/amr/missionCancel",
@@ -398,6 +399,7 @@ class KukaFleetClient:
             api_name="missionCancel",
             mission_code=mission_code,
             request_id=request_id,
+            db=db,
         )
 
     def fleet_move_material(

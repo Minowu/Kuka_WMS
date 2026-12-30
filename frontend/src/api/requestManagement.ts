@@ -11,6 +11,8 @@ export interface TransportRequestManagementItem {
   item_name: string | null;
   required_stage_level: number;
   target_stage_level: number | null;
+  source_stage_level: number | null;
+  destination_stage_level: number | null;
   container_id: number | null;
   container_code: string | null;
   source_location_id: number | null;
@@ -29,6 +31,9 @@ export interface TransportRequestManagementItem {
   queue_status: string | null;
   mission_code: string | null;
   fleet_task_status: string | null;
+  last_mission_status: string | null;
+  picked_up_at: string | null;
+  cancel_mode: string | null;
   robot_id: string | null;
   created_by: number | null;
   created_by_username: string | null;

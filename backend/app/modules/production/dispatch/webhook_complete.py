@@ -38,6 +38,8 @@ def complete_fleet_task(
     fleet_task.status = "completed"
     fleet_task.completed_at = now
     fleet_task.updated_at = now
+    if fleet_task.cancel_mode:
+        fleet_task.error_message = "Lệnh đã hoàn thành trước khi hủy kịp có hiệu lực."
 
     if old_status != "completed":
         logger.info(

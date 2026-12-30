@@ -344,13 +344,25 @@ class WebhookHandler:
             )
             # Dùng fail_and_release để mở khóa xe, khôi phục nghiệp vụ và tự động xếp hàng phát
             # sự kiện WebSocket `fleet.task_failed` + `floor.changed` ngay sau khi db.commit()!
-            fail_and_release(
-                db,
-                fleet_task,
-                err_msg,
-                is_cancelled=(term_status == "cancelled"),
-            )
-            db.commit()
+            if fleet_task.cancel_mode:
+                from app.modules.production.request.cancel import apply_admin_force_release
+
+                apply_admin_force_release(db, fleet_task, err_msg)
+                db.commit()
+                try:
+                    from app.modules.production.dispatch.service import dispatch_service
+
+                    dispatch_service.scan_all_transport_queues(db)
+                except Exception as scan_exc:
+                    logger.warning("Queue scan after admin FORCE cancel failed: %s", scan_exc)
+            else:
+                fail_and_release(
+                    db,
+                    fleet_task,
+                    err_msg,
+                    is_cancelled=(term_status == "cancelled"),
+                )
+                db.commit()
         else:
             logger.warning(
                 "Unmapped or unhandled webhook event '%s' for FleetTask %s (mission_code=%s): no FSM transition executed",

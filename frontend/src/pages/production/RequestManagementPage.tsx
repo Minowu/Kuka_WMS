@@ -1,15 +1,13 @@
 import { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Card,
   Button,
-  Modal,
   Input,
   Select,
-  message,
   Table,
 } from '@/components/ui';
-import { Tag, Switch, Tooltip, Alert } from 'antd';
+import { Tag, Switch, Tooltip } from 'antd';
 import {
   ReloadOutlined,
   StopOutlined,
@@ -20,13 +18,13 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   ExclamationCircleOutlined,
-  SwapRightOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import Hero from '@/components/shared/Hero';
+import CancelRequestModal from '@/pages/production/CancelRequestModal';
+import { useCancelTransportRequest } from '@/hooks/useCancelTransportRequest';
 import {
   getProductionRequestsApi,
-  cancelProductionRequestApi,
   type TransportRequestManagementItem,
 } from '@/api/requestManagement';
 
@@ -47,6 +45,28 @@ const AREA_LABELS: Record<string, { label: string; color: string }> = {
   CNC_SLOT: { label: 'Máy CNC', color: 'purple' },
   WASHING_SLOT: { label: 'Khu Tẩy Rửa', color: 'cyan' },
   EMPTY_CART_BUFFER: { label: 'Bãi Xe Trống', color: 'default' },
+};
+
+const formatStageLabel = (
+  stageLevel: number | null | undefined,
+  locationType: string | null | undefined,
+) => {
+  if (locationType === 'RAW_MATERIAL') {
+    return 'Phôi thô (Lv 0)';
+  }
+  if (locationType === 'CNC_SLOT' && stageLevel != null) {
+    return `Công đoạn ${stageLevel}`;
+  }
+  if (locationType && locationType !== 'CNC_SLOT' && AREA_LABELS[locationType]) {
+    return AREA_LABELS[locationType].label;
+  }
+  if (stageLevel === 0) {
+    return 'Phôi thô (Lv 0)';
+  }
+  if (stageLevel != null) {
+    return `Công đoạn ${stageLevel}`;
+  }
+  return '—';
 };
 
 const STATUS_META: Record<
@@ -91,7 +111,6 @@ const STATUS_META: Record<
 };
 
 export default function RequestManagementPage() {
-  const queryClient = useQueryClient();
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -149,7 +168,9 @@ export default function RequestManagementPage() {
   }, [requests, statusFilter, typeFilter, searchText]);
 
   const stats = useMemo(() => {
-    const active = requests.filter((r) => r.can_cancel);
+    const active = requests.filter((r) =>
+      ['pending', 'queued_for_cart', 'queued_for_slot', 'in_progress'].includes(r.status),
+    );
     return {
       totalActive: active.length,
       waitingCart: active.filter((r) => r.status === 'queued_for_cart').length,
@@ -158,23 +179,9 @@ export default function RequestManagementPage() {
     };
   }, [requests]);
 
-  const cancelMutation = useMutation({
-    mutationFn: (requestId: number) => cancelProductionRequestApi(requestId),
-    onSuccess: (res) => {
-      message.success(res.message || 'Đã hủy yêu cầu thành công');
-      setCancellingReq(null);
-      setCancelErrorMsg(null);
-      queryClient.invalidateQueries({ queryKey: ['production-requests'] });
-      queryClient.invalidateQueries({ queryKey: ['production-racks'] });
-    },
-    onError: (err: any) => {
-      const detail =
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Không thể hủy yêu cầu vận chuyển.';
-      setCancelErrorMsg(detail);
-      message.error(detail);
-    },
+  const cancelMutation = useCancelTransportRequest(() => {
+    setCancellingReq(null);
+    setCancelErrorMsg(null);
   });
 
   const renderStationBlock = (
@@ -274,7 +281,7 @@ export default function RequestManagementPage() {
     {
       title: 'Model & Công đoạn',
       key: 'model',
-      width: 210,
+      width: 280,
       render: (_: unknown, record: TransportRequestManagementItem) => (
         <div className="flex flex-col gap-1">
           {record.item_name ? (
@@ -282,17 +289,17 @@ export default function RequestManagementPage() {
               <span className="font-semibold text-slate-800 text-xs">
                 {record.item_name}
               </span>
-              <span className="text-[11px] text-slate-500 font-mono">
-                SKU: {record.item_sku}
-              </span>
             </>
           ) : (
             <span className="text-xs text-slate-400 italic">Xe rỗng thu hồi</span>
           )}
           <Tag color="blue" className="w-fit m-0 text-[11px]">
-            {record.required_stage_level === 0
-              ? 'Phôi thô (Lv 0)'
-              : `Công đoạn Lv ${record.required_stage_level}`}
+            {formatStageLabel(record.source_stage_level, record.source_location_type)}
+            {' → '}
+            {formatStageLabel(
+              record.destination_stage_level,
+              record.destination_location_type,
+            )}
           </Tag>
         </div>
       ),
@@ -511,7 +518,7 @@ export default function RequestManagementPage() {
           loading={isLoading}
           columns={columns}
           dataSource={filteredRequests}
-          scroll={{ x: 1250 }}
+          scroll={{ x: 1320 }}
           pagination={{
             pageSize: 15,
             showSizeChanger: true,
@@ -530,113 +537,28 @@ export default function RequestManagementPage() {
         />
       </Card>
 
-      {/* Modal xác nhận hủy yêu cầu */}
-      <Modal
-        title={
-          <div className="flex items-center gap-2 text-red-600">
-            <ExclamationCircleOutlined />
-            <span>
-              Xác nhận hủy yêu cầu:{' '}
-              <strong className="font-mono">
-                {cancellingReq?.request_code}
-              </strong>
-            </span>
-          </div>
-        }
-        open={Boolean(cancellingReq)}
-        onCancel={() => {
+      <CancelRequestModal
+        request={cancellingReq}
+        errorMsg={cancelErrorMsg}
+        loading={cancelMutation.isPending}
+        onClose={() => {
           setCancellingReq(null);
           setCancelErrorMsg(null);
         }}
-        onOk={() => {
+        onConfirm={() => {
           if (!cancellingReq) return;
           setCancelErrorMsg(null);
-          cancelMutation.mutate(cancellingReq.id);
+          cancelMutation.mutate(cancellingReq.id, {
+            onError: (err: any) => {
+              const detail =
+                err?.response?.data?.detail ||
+                err?.message ||
+                'Không thể hủy yêu cầu vận chuyển.';
+              setCancelErrorMsg(detail);
+            },
+          });
         }}
-        confirmLoading={cancelMutation.isPending}
-        okText="Xác nhận Hủy lệnh"
-        okButtonProps={{ danger: true }}
-        cancelText="Đóng"
-        destroyOnClose
-      >
-        {cancellingReq && (
-          <div className="space-y-4 pt-2">
-            <Alert
-              type="warning"
-              showIcon
-              message="Đồng bộ tức thì tới màn hình PDA của Operator"
-              description="Khi hủy lệnh đang chờ này, hệ thống sẽ xóa yêu cầu khỏi hàng đợi tự động, mở khóa xe phôi (nếu có) và tự động làm mới màn hình PDA của công nhân tại trạm đó ngay lập tức."
-            />
-
-            {cancelErrorMsg && (
-              <Alert
-                type="error"
-                showIcon
-                message="Không thể hủy yêu cầu"
-                description={cancelErrorMsg}
-              />
-            )}
-
-            <div className="rounded-lg bg-slate-50 p-3.5 text-xs space-y-2 border border-slate-200">
-              <div>
-                <span className="text-slate-500">Mã yêu cầu:</span>{' '}
-                <strong className="font-mono text-slate-900">
-                  {cancellingReq.request_code}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500">Trạm nguồn ➔ Trạm đích:</span>{' '}
-                <strong className="text-slate-800">
-                  {cancellingReq.source_machine_code
-                    ? `[${cancellingReq.source_machine_code}] `
-                    : ''}
-                  {cancellingReq.source_location_name ||
-                    cancellingReq.source_location_code ||
-                    'Đang chờ tìm xe'}{' '}
-                  <SwapRightOutlined className="mx-1 text-brand-primary" />{' '}
-                  {cancellingReq.destination_machine_code
-                    ? `[${cancellingReq.destination_machine_code}] `
-                    : ''}
-                  {cancellingReq.destination_location_name ||
-                    cancellingReq.destination_location_code ||
-                    'Đang chờ ô trống'}
-                </strong>
-              </div>
-              {cancellingReq.item_name && (
-                <div>
-                  <span className="text-slate-500">Model &amp; Công đoạn:</span>{' '}
-                  <strong className="text-slate-800">
-                    {cancellingReq.item_name} ({cancellingReq.item_sku}) — Lv{' '}
-                    {cancellingReq.required_stage_level}
-                  </strong>
-                </div>
-              )}
-              {cancellingReq.container_code && (
-                <div>
-                  <span className="text-slate-500">Rack đang gán:</span>{' '}
-                  <strong className="font-mono text-emerald-700">
-                    {cancellingReq.container_code}
-                  </strong>
-                </div>
-              )}
-              {cancellingReq.mission_code && (
-                <div>
-                  <span className="text-slate-500">Nhiệm vụ AMR:</span>{' '}
-                  <strong className="font-mono text-blue-700">
-                    {cancellingReq.mission_code} ({cancellingReq.fleet_task_status})
-                  </strong>
-                </div>
-              )}
-              <div>
-                <span className="text-slate-500">Người yêu cầu:</span>{' '}
-                <strong className="text-slate-800">
-                  {cancellingReq.created_by_username || 'Hệ thống'}
-                </strong>
-              </div>
-            </div>
-          </div>
-        )}
-      </Modal>
+      />
     </div>
   );
 }

@@ -18,6 +18,8 @@ class TransportRequestManagementItem(BaseModel):
     item_name: Optional[str] = None
     required_stage_level: int = 0
     target_stage_level: Optional[int] = None
+    source_stage_level: Optional[int] = None
+    destination_stage_level: Optional[int] = None
     # Rack / Container info
     container_id: Optional[int] = None
     container_code: Optional[str] = None
@@ -40,6 +42,9 @@ class TransportRequestManagementItem(BaseModel):
     queue_status: Optional[str] = None
     mission_code: Optional[str] = None
     fleet_task_status: Optional[str] = None
+    last_mission_status: Optional[str] = None
+    picked_up_at: Optional[datetime] = None
+    cancel_mode: Optional[str] = None
     robot_id: Optional[str] = None
     # Creator & timestamps
     created_by: Optional[int] = None

@@ -291,6 +291,7 @@ class FleetTask(Base):
     last_mission_status = Column(String(30), nullable=True)
     current_position = Column(String(50), nullable=True)
     picked_up_at = Column(DateTime(timezone=True), nullable=True)
+    cancel_mode = Column(String(30), nullable=True)
     submit_attempts = Column(Integer, default=0, nullable=False)
 
     # created | pending_submit | submitting | sent | in_progress | completed | failed | cancelled
