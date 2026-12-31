@@ -100,15 +100,9 @@ def serialize_transport_request(
     cancel_block_reason = None
     if not can_cancel:
         cancel_block_reason = f"Yêu cầu đã kết thúc ở trạng thái '{req.status}', không cần hủy."
-    elif latest_task and latest_task.cancel_mode:
-        can_cancel = False
-        cancel_block_reason = "Đang chờ KUKA Fleet xác nhận hủy."
     elif latest_task and latest_task.status == "submitting":
         can_cancel = False
         cancel_block_reason = "Nhiệm vụ AMR đang gửi sang KUKA Fleet. Thử lại sau vài giây."
-    elif latest_task and (latest_task.last_mission_status or "") == "DOWN_CONTAINER":
-        can_cancel = False
-        cancel_block_reason = "Rack đã được hạ tại điểm đích, không thể hủy."
 
     return {
         "id": req.id,

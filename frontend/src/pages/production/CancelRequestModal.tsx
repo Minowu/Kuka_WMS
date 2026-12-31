@@ -50,8 +50,8 @@ export default function CancelRequestModal({
               message="Hủy lệnh AMR đang chạy bằng chế độ FORCE"
               description={
                 carried
-                  ? 'Rack đang được AMR mang. Sau khi Fleet báo CANCELED, WMS sẽ tắt rack khỏi bản đồ. Fleet vẫn còn container, cần kiểm tra và xóa trên Fleet nếu không dùng lại.'
-                  : 'AMR chưa nâng rack. Sau khi Fleet báo CANCELED, rack vẫn ở vị trí start và được mở khóa.'
+                  ? 'WMS sẽ hỏi Fleet vị trí rack. Nếu rack đã ở điểm đích và không còn được mang, yêu cầu được chốt hoàn thành. Nếu chưa, hệ thống gửi FORCE hủy. Sau CANCELED, WMS tắt rack khỏi bản đồ nếu AMR đã nâng.'
+                  : 'WMS sẽ hỏi Fleet vị trí rack. Nếu rack đã ở điểm đích và không còn được mang, yêu cầu được chốt hoàn thành. Nếu rack còn ở điểm đầu, hệ thống gửi FORCE hủy và chờ CANCELED.'
               }
             />
           ) : (

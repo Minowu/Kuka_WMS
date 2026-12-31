@@ -277,8 +277,8 @@ class WebhookHandler:
                 )
             if fleet_task.container_id and fleet_task.dropoff_location_id:
                 cart = db.query(ItemStock).filter(ItemStock.id == fleet_task.container_id).first()
-                if cart:
-                    # Xe phôi chạm sàn tại vị trí đích
+                req_type = fleet_task.request.request_type if fleet_task.request else None
+                if cart and req_type != "CALL_EMPTY_RACK":
                     cart.location_id = fleet_task.dropoff_location_id
             db.commit()
             publish_event(

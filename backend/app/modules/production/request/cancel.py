@@ -26,7 +26,7 @@ CANCELLABLE_REQUEST_STATUSES = ("pending", "queued_for_cart", "queued_for_slot",
 CANCEL_MODE_FORCE = "FORCE"
 
 
-def read_is_carry(query_resp: dict[str, Any], container_code: str) -> int:
+def find_container_hits(query_resp: dict[str, Any], container_code: str) -> list[dict[str, Any]]:
     raw = query_resp.get("data") if isinstance(query_resp, dict) else None
     if not isinstance(raw, list):
         raise ValueError(
@@ -44,11 +44,34 @@ def read_is_carry(query_resp: dict[str, Any], container_code: str) -> int:
         raise ValueError(
             f"Không hủy được vì KUKA Fleet không thấy container '{container_code}'."
         )
-    for hit in hits:
+    return hits
+
+
+def read_is_carry(query_resp: dict[str, Any], container_code: str) -> int:
+    for hit in find_container_hits(query_resp, container_code):
         value = str(hit.get("isCarry", hit.get("is_carry", "0"))).strip()
         if value in ("1", "true", "True"):
             return 1
     return 0
+
+
+def read_container_node(query_resp: dict[str, Any], container_code: str) -> str:
+    for hit in find_container_hits(query_resp, container_code):
+        node = str(hit.get("nodeCode") or hit.get("node_code") or "").strip()
+        if node:
+            return node
+    return ""
+
+
+def is_rack_at_location(node_code: str, location: Optional[Location]) -> bool:
+    if not node_code or not location:
+        return False
+    codes = {
+        (location.location_code or "").strip(),
+        (location.location_label or "").strip(),
+    }
+    codes.discard("")
+    return node_code in codes
 
 
 def is_already_dropped(task: FleetTask, is_carry: int) -> bool:
@@ -220,17 +243,9 @@ def cancel_transport_request_by_admin(
     )
     latest_task = active_tasks[0] if active_tasks else None
 
-    if latest_task and latest_task.cancel_mode:
-        raise ValueError(
-            f"Yêu cầu '{req.request_code}' đang chờ KUKA Fleet xác nhận hủy, không gửi lại."
-        )
     if latest_task and latest_task.status == "submitting":
         raise ValueError(
             f"Nhiệm vụ AMR '{latest_task.mission_code}' đang gửi sang KUKA Fleet. Thử lại sau vài giây."
-        )
-    if latest_task and (latest_task.last_mission_status or "") == "DOWN_CONTAINER":
-        raise ValueError(
-            f"Không thể hủy yêu cầu '{req.request_code}': rack đã được hạ tại điểm đích."
         )
 
     fleet_task = next((task for task in active_tasks if task.status in FLEET_SENT_STATUSES), None)
@@ -317,10 +332,38 @@ def _cancel_sent_fleet_task(
         ) from exc
 
     is_carry = read_is_carry(query_resp, container_code)
+    node_code = read_container_node(query_resp, container_code)
+    dropoff = req.destination_location
+    if fleet_task.dropoff_location_id and (
+        dropoff is None or dropoff.id != fleet_task.dropoff_location_id
+    ):
+        dropoff = (
+            db.query(Location)
+            .filter(Location.id == fleet_task.dropoff_location_id)
+            .first()
+        )
+    if is_carry == 0 and is_rack_at_location(node_code, dropoff):
+        dispatch_service.complete_fleet_task(db, fleet_task.mission_code)
+        db.refresh(req)
+        db.refresh(fleet_task)
+        return {
+            "success": True,
+            "message": (
+                f"Rack '{container_code}' đã ở điểm đích và không còn được AMR mang. "
+                f"WMS đã chốt hoàn thành yêu cầu '{req.request_code}'."
+            ),
+            "request": serialize_transport_request(req, latest_task=fleet_task, db=db),
+        }
+
+    if fleet_task.cancel_mode:
+        db.commit()
+        raise ValueError(
+            f"Yêu cầu '{req.request_code}' đang chờ KUKA Fleet xác nhận hủy, không gửi lại."
+        )
     if is_already_dropped(fleet_task, is_carry):
         db.commit()
         raise ValueError(
-            f"Không thể hủy yêu cầu '{req.request_code}': rack đã được hạ tại điểm đích."
+            f"Không thể hủy yêu cầu '{req.request_code}': rack đã được hạ nhưng chưa thấy ở điểm đích."
         )
 
     fleet_task.cancel_mode = CANCEL_MODE_FORCE

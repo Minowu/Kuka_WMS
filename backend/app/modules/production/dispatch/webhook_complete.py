@@ -157,7 +157,7 @@ def complete_fleet_task(
                         std_qty,
                         extra={
                             "container_code": cart.container_code,
-                            "transport_request_id": fleet_task.request_id,
+                            "transport_request_id": fleet_task.transport_request_id,
                             "mission_code": mission_code,
                         },
                     )
